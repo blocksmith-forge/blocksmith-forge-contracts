@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["contracts/amm_pool"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/blocksmith-forge/blocksmith-forge-Contracts"
+authors = ["Aesdecodes <aesdecodes@blocksmith-forge.com>"]
+
+[workspace.dependencies]
+soroban-sdk = "21.0.0"
+soroban-sdk-macros = "21.0.0"
