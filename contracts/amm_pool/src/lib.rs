@@ -1,11 +1,13 @@
 #![no_std]
-use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, Map, String, Vec};
+use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, Map, String, Vec, event};
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PoolDataKey {
     PoolInfo,
     LiquidityProvider(Address),
+    Admin,
+    FeeRate,
 }
 
 #[contracttype]
@@ -26,13 +28,33 @@ pub struct LiquidityPosition {
     pub lp_token_balance: i128,
 }
 
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SwapEvent {
+    pub trader: Address,
+    pub token_in: Address,
+    pub amount_in: i128,
+    pub token_out: Address,
+    pub amount_out: i128,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LiquidityEvent {
+    pub provider: Address,
+    pub token_a_amount: i128,
+    pub token_b_amount: i128,
+    pub lp_tokens: i128,
+    pub is_add: bool,
+}
+
 #[contract]
 pub struct AMMPool;
 
 #[contractimpl]
 impl AMMPool {
-    /// Initialize a new liquidity pool with two tokens
-    pub fn initialize(env: Env, token_a: Address, token_b: Address) {
+    /// Initialize a new liquidity pool with two tokens and set admin
+    pub fn initialize(env: Env, token_a: Address, token_b: Address, admin: Address) {
         let pool_key = PoolDataKey::PoolInfo;
         
         if env.storage().instance().has(&pool_key) {
@@ -49,6 +71,38 @@ impl AMMPool {
         };
 
         env.storage().instance().set(&pool_key, &pool_info);
+        env.storage().instance().set(&PoolDataKey::Admin, &admin);
+        env.storage().instance().set(&PoolDataKey::FeeRate, &30u32); // Default 0.3% fee (30 basis points)
+    }
+
+    /// Set the fee rate (only admin)
+    pub fn set_fee_rate(env: Env, admin: Address, fee_rate: u32) {
+        admin.require_auth();
+        
+        let current_admin: Address = env.storage().instance().get(&PoolDataKey::Admin)
+            .unwrap_or_else(|| panic!("Admin not set"));
+        
+        if admin != current_admin {
+            panic!("Not authorized");
+        }
+
+        if fee_rate > 1000 {
+            panic!("Fee rate cannot exceed 10%");
+        }
+
+        env.storage().instance().set(&PoolDataKey::FeeRate, &fee_rate);
+    }
+
+    /// Get the current fee rate
+    pub fn get_fee_rate(env: Env) -> u32 {
+        env.storage().instance().get(&PoolDataKey::FeeRate)
+            .unwrap_or(30u32)
+    }
+
+    /// Get the admin address
+    pub fn get_admin(env: Env) -> Address {
+        env.storage().instance().get(&PoolDataKey::Admin)
+            .unwrap_or_else(|| panic!("Admin not set"))
     }
 
     /// Add liquidity to the pool
@@ -105,6 +159,18 @@ impl AMMPool {
             .instance()
             .set(&provider_key, &position);
 
+        // Emit liquidity event
+        event!(
+            env,
+            LiquidityEvent {
+                provider: provider.clone(),
+                token_a_amount: amount_a,
+                token_b_amount: amount_b,
+                lp_tokens,
+                is_add: true,
+            }
+        );
+
         lp_tokens
     }
 
@@ -156,6 +222,18 @@ impl AMMPool {
             .instance()
             .set(&provider_key, &position);
 
+        // Emit liquidity event
+        event!(
+            env,
+            LiquidityEvent {
+                provider: provider.clone(),
+                token_a_amount: amount_a,
+                token_b_amount: amount_b,
+                lp_tokens: lp_token_amount,
+                is_add: false,
+            }
+        );
+
         (amount_a, amount_b)
     }
 
@@ -178,16 +256,20 @@ impl AMMPool {
             .unwrap_or_else(|| panic!("Pool not initialized"));
 
         // Determine which token is being swapped
-        let (input_reserve, output_reserve) = if token_in == pool_info.token_a {
-            (pool_info.reserve_a, pool_info.reserve_b)
+        let (input_reserve, output_reserve, token_out) = if token_in == pool_info.token_a {
+            (pool_info.reserve_a, pool_info.reserve_b, pool_info.token_b.clone())
         } else if token_in == pool_info.token_b {
-            (pool_info.reserve_b, pool_info.reserve_a)
+            (pool_info.reserve_b, pool_info.reserve_a, pool_info.token_a.clone())
         } else {
             panic!("Invalid token for this pool");
         };
 
-        // Apply 0.3% fee (3 basis points)
-        let fee = amount_in * 3 / 1000;
+        // Get current fee rate
+        let fee_rate: u32 = env.storage().instance().get(&PoolDataKey::FeeRate)
+            .unwrap_or(30u32);
+
+        // Apply fee (basis points)
+        let fee = (amount_in * fee_rate as i128) / 10000;
         let amount_in_with_fee = amount_in - fee;
 
         // Calculate output using constant product formula: x * y = k
@@ -208,6 +290,18 @@ impl AMMPool {
         }
 
         env.storage().instance().set(&pool_key, &pool_info);
+
+        // Emit swap event
+        event!(
+            env,
+            SwapEvent {
+                trader: trader.clone(),
+                token_in: token_in.clone(),
+                amount_in,
+                token_out: token_out.clone(),
+                amount_out,
+            }
+        );
 
         amount_out
     }

@@ -12,3 +12,4 @@ authors = ["Aesdecodes <aesdecodes@blocksmith-forge.com>"]
 [workspace.dependencies]
 soroban-sdk = "21.0.0"
 soroban-sdk-macros = "21.0.0"
+soroban-spec = "21.0.0"
