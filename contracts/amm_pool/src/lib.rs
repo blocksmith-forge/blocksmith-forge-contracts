@@ -1,64 +1,60 @@
 #![no_std]
-use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, Map, String, Vec, event};
 
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum PoolDataKey {
-    PoolInfo,
-    LiquidityProvider(Address),
-    Admin,
-    FeeRate,
-}
+//! Constant-product (`x * y = k`) Automated Market Maker contract for Stellar Soroban.
 
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PoolInfo {
-    pub token_a: Address,
-    pub token_b: Address,
-    pub reserve_a: i128,
-    pub reserve_b: i128,
-    pub total_liquidity: i128,
-    pub lp_token_supply: i128,
-}
+pub mod errors;
+mod events;
+pub mod math;
+mod storage;
+pub mod types;
 
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LiquidityPosition {
-    pub amount: i128,
-    pub lp_token_balance: i128,
-}
+use soroban_sdk::{contract, contractimpl, token::TokenClient, Address, Env};
 
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SwapEvent {
-    pub trader: Address,
-    pub token_in: Address,
-    pub amount_in: i128,
-    pub token_out: Address,
-    pub amount_out: i128,
-}
+pub use crate::errors::ContractError;
+use crate::math::{
+    checked_add, checked_div, checked_mul, checked_sub, quote_deposit, quote_swap_output,
+    quote_withdrawal, validate_positive_amount, DEFAULT_FEE_BPS, MAX_FEE_BPS,
+};
+use crate::storage::{
+    enter_non_reentrant, exit_non_reentrant, extend_instance_ttl, has_pool_info, read_admin,
+    read_fee_rate, read_pool_info, read_position, read_position_or_default, write_admin,
+    write_fee_rate, write_or_prune_position, write_pool_info,
+};
+pub use crate::types::{
+    FeeRateUpdatedEvent, InitializedEvent, LiquidityEvent, LiquidityPosition, PoolDataKey,
+    PoolInfo, SwapEvent,
+};
 
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LiquidityEvent {
-    pub provider: Address,
-    pub token_a_amount: i128,
-    pub token_b_amount: i128,
-    pub lp_tokens: i128,
-    pub is_add: bool,
-}
+#[cfg(test)]
+mod test;
 
+/// Constant-product AMM liquidity pool contract.
 #[contract]
 pub struct AMMPool;
 
 #[contractimpl]
 impl AMMPool {
-    /// Initialize a new liquidity pool with two tokens and set admin
-    pub fn initialize(env: Env, token_a: Address, token_b: Address, admin: Address) {
-        let pool_key = PoolDataKey::PoolInfo;
-        
-        if env.storage().instance().has(&pool_key) {
-            panic!("Pool already initialized");
+    /// Initializes the pool for two distinct Soroban token addresses.
+    ///
+    /// Requires authorization from `admin`. May only be called once and sets the
+    /// initial swap fee to `30` basis points (`0.30%`).
+    ///
+    /// # Errors
+    /// - [`ContractError::AlreadyInitialized`] if the pool was already initialized.
+    /// - [`ContractError::InvalidTokenPair`] if `token_a == token_b`.
+    pub fn initialize(
+        env: Env,
+        token_a: Address,
+        token_b: Address,
+        admin: Address,
+    ) -> Result<(), ContractError> {
+        admin.require_auth();
+
+        if has_pool_info(&env) {
+            return Err(ContractError::AlreadyInitialized);
+        }
+        if token_a == token_b {
+            return Err(ContractError::InvalidTokenPair);
         }
 
         let pool_info = PoolInfo {
@@ -70,260 +66,292 @@ impl AMMPool {
             lp_token_supply: 0,
         };
 
-        env.storage().instance().set(&pool_key, &pool_info);
-        env.storage().instance().set(&PoolDataKey::Admin, &admin);
-        env.storage().instance().set(&PoolDataKey::FeeRate, &30u32); // Default 0.3% fee (30 basis points)
+        write_pool_info(&env, &pool_info);
+        write_admin(&env, &admin);
+        write_fee_rate(&env, DEFAULT_FEE_BPS);
+        extend_instance_ttl(&env);
+
+        events::emit_initialized(&env, token_a, token_b, admin, DEFAULT_FEE_BPS);
+        Ok(())
     }
 
-    /// Set the fee rate (only admin)
-    pub fn set_fee_rate(env: Env, admin: Address, fee_rate: u32) {
+    /// Updates the swap fee rate in basis points.
+    ///
+    /// Requires authorization from the configured pool administrator.
+    ///
+    /// # Errors
+    /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::AdminNotSet`] if no administrator is stored.
+    /// - [`ContractError::NotAuthorized`] if `admin` does not match the stored administrator.
+    /// - [`ContractError::InvalidFeeRate`] if `fee_rate > 1_000` (10%).
+    pub fn set_fee_rate(env: Env, admin: Address, fee_rate: u32) -> Result<(), ContractError> {
         admin.require_auth();
-        
-        let current_admin: Address = env.storage().instance().get(&PoolDataKey::Admin)
-            .unwrap_or_else(|| panic!("Admin not set"));
-        
+
+        if !has_pool_info(&env) {
+            return Err(ContractError::NotInitialized);
+        }
+        let current_admin = read_admin(&env)?;
         if admin != current_admin {
-            panic!("Not authorized");
+            return Err(ContractError::NotAuthorized);
+        }
+        if fee_rate > MAX_FEE_BPS {
+            return Err(ContractError::InvalidFeeRate);
         }
 
-        if fee_rate > 1000 {
-            panic!("Fee rate cannot exceed 10%");
-        }
+        let old_fee_rate = read_fee_rate(&env);
+        write_fee_rate(&env, fee_rate);
+        extend_instance_ttl(&env);
 
-        env.storage().instance().set(&PoolDataKey::FeeRate, &fee_rate);
+        events::emit_fee_rate_updated(&env, admin, old_fee_rate, fee_rate);
+        Ok(())
     }
 
-    /// Get the current fee rate
+    /// Returns the configured swap fee rate in basis points (defaults to `30`).
     pub fn get_fee_rate(env: Env) -> u32 {
-        env.storage().instance().get(&PoolDataKey::FeeRate)
-            .unwrap_or(30u32)
+        read_fee_rate(&env)
     }
 
-    /// Get the admin address
-    pub fn get_admin(env: Env) -> Address {
-        env.storage().instance().get(&PoolDataKey::Admin)
-            .unwrap_or_else(|| panic!("Admin not set"))
+    /// Returns the configured pool administrator address.
+    ///
+    /// # Errors
+    /// - [`ContractError::AdminNotSet`] if the pool has not configured an administrator.
+    pub fn get_admin(env: Env) -> Result<Address, ContractError> {
+        read_admin(&env)
     }
 
-    /// Add liquidity to the pool
-    /// Returns the amount of LP tokens minted
+    /// Deposits tokens into the pool and mints LP shares to `provider`.
+    ///
+    /// On the initial deposit, both `amount_a` and `amount_b` are deposited and
+    /// `MINIMUM_LIQUIDITY` (`1_000`) shares are permanently locked in `lp_token_supply`.
+    /// On subsequent deposits, the contract computes the optimal matched amounts up to
+    /// `(amount_a, amount_b)` preserving the current reserve ratio and transfers only
+    /// those matched amounts.
+    ///
+    /// # Errors
+    /// - [`ContractError::InvalidAmount`] if `amount_a <= 0` or `amount_b <= 0`.
+    /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::InvalidReserve`] if reserve invariants are violated.
+    /// - [`ContractError::InvalidPoolRatio`] if matched amounts round down to zero.
+    /// - [`ContractError::InsufficientLiquidity`] if minted LP shares are `<= 0`.
+    /// - [`ContractError::ArithmeticOverflow`] on checked integer overflow.
+    /// - [`ContractError::Reentrancy`] if reentered during token transfer.
     pub fn add_liquidity(
         env: Env,
         provider: Address,
         amount_a: i128,
         amount_b: i128,
-    ) -> i128 {
+    ) -> Result<i128, ContractError> {
         provider.require_auth();
+        validate_positive_amount(amount_a)?;
+        validate_positive_amount(amount_b)?;
+        enter_non_reentrant(&env)?;
 
-        let pool_key = PoolDataKey::PoolInfo;
-        let mut pool_info: PoolInfo = env
-            .storage()
-            .instance()
-            .get(&pool_key)
-            .unwrap_or_else(|| panic!("Pool not initialized"));
+        let result = (|| {
+            let mut pool_info = read_pool_info(&env)?;
+            let quote = quote_deposit(&pool_info, amount_a, amount_b)?;
 
-        // Calculate LP tokens to mint based on the ratio
-        let lp_tokens = if pool_info.lp_token_supply == 0 {
-            // First liquidity provider - mint LP tokens equal to sqrt(amount_a * amount_b)
-            (amount_a * amount_b).sqrt()
-        } else {
-            // Calculate based on existing reserves
-            let ratio_a = amount_a * pool_info.lp_token_supply / pool_info.reserve_a;
-            let ratio_b = amount_b * pool_info.lp_token_supply / pool_info.reserve_b;
-            ratio_a.min(ratio_b)
-        };
+            let deposit_sum = checked_add(quote.used_a, quote.used_b)?;
+            pool_info.reserve_a = checked_add(pool_info.reserve_a, quote.used_a)?;
+            pool_info.reserve_b = checked_add(pool_info.reserve_b, quote.used_b)?;
+            pool_info.total_liquidity = checked_add(pool_info.total_liquidity, deposit_sum)?;
+            pool_info.lp_token_supply = quote.new_lp_supply;
+            write_pool_info(&env, &pool_info);
 
-        // Update pool reserves
-        pool_info.reserve_a += amount_a;
-        pool_info.reserve_b += amount_b;
-        pool_info.total_liquidity += amount_a + amount_b;
-        pool_info.lp_token_supply += lp_tokens;
+            let mut position = read_position_or_default(&env, &provider);
+            position.amount = checked_add(position.amount, deposit_sum)?;
+            position.lp_token_balance = checked_add(position.lp_token_balance, quote.lp_tokens)?;
+            write_or_prune_position(&env, &provider, &position);
+            extend_instance_ttl(&env);
 
-        env.storage().instance().set(&pool_key, &pool_info);
+            let contract_address = env.current_contract_address();
+            TokenClient::new(&env, &pool_info.token_a).transfer(
+                &provider,
+                &contract_address,
+                &quote.used_a,
+            );
+            TokenClient::new(&env, &pool_info.token_b).transfer(
+                &provider,
+                &contract_address,
+                &quote.used_b,
+            );
 
-        // Update provider's liquidity position
-        let provider_key = PoolDataKey::LiquidityProvider(provider.clone());
-        let mut position: LiquidityPosition = env
-            .storage()
-            .instance()
-            .get(&provider_key)
-            .unwrap_or(LiquidityPosition {
-                amount: 0,
-                lp_token_balance: 0,
-            });
+            events::emit_liquidity(
+                &env,
+                provider,
+                quote.used_a,
+                quote.used_b,
+                quote.lp_tokens,
+                true,
+            );
+            Ok(quote.lp_tokens)
+        })();
 
-        position.amount += amount_a + amount_b;
-        position.lp_token_balance += lp_tokens;
-
-        env.storage()
-            .instance()
-            .set(&provider_key, &position);
-
-        // Emit liquidity event
-        event!(
-            env,
-            LiquidityEvent {
-                provider: provider.clone(),
-                token_a_amount: amount_a,
-                token_b_amount: amount_b,
-                lp_tokens,
-                is_add: true,
-            }
-        );
-
-        lp_tokens
+        exit_non_reentrant(&env);
+        result
     }
 
-    /// Remove liquidity from the pool
-    /// Returns the amounts of token_a and token_b withdrawn
+    /// Burns `lp_token_amount` shares from `provider` and returns proportional token amounts.
+    ///
+    /// # Errors
+    /// - [`ContractError::InvalidAmount`] if `lp_token_amount <= 0`.
+    /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::NoLiquidityPosition`] if `provider` holds no position.
+    /// - [`ContractError::InsufficientLpBalance`] if `provider` has fewer shares than requested.
+    /// - [`ContractError::AmountOutTooSmall`] if either withdrawn token amount rounds to zero.
+    /// - [`ContractError::InvalidReserve`] if pool reserves or supply are invalid.
+    /// - [`ContractError::ArithmeticOverflow`] on checked integer overflow.
+    /// - [`ContractError::Reentrancy`] if reentered during token transfer.
     pub fn remove_liquidity(
         env: Env,
         provider: Address,
         lp_token_amount: i128,
-    ) -> (i128, i128) {
+    ) -> Result<(i128, i128), ContractError> {
         provider.require_auth();
+        validate_positive_amount(lp_token_amount)?;
+        enter_non_reentrant(&env)?;
 
-        let pool_key = PoolDataKey::PoolInfo;
-        let mut pool_info: PoolInfo = env
-            .storage()
-            .instance()
-            .get(&pool_key)
-            .unwrap_or_else(|| panic!("Pool not initialized"));
-
-        let provider_key = PoolDataKey::LiquidityProvider(provider.clone());
-        let mut position: LiquidityPosition = env
-            .storage()
-            .instance()
-            .get(&provider_key)
-            .unwrap_or_else(|| panic!("No liquidity position found"));
-
-        if position.lp_token_balance < lp_token_amount {
-            panic!("Insufficient LP token balance");
-        }
-
-        // Calculate share of reserves to return
-        let share = lp_token_amount as u128 / pool_info.lp_token_supply as u128;
-        let amount_a = (pool_info.reserve_a as u128 * share) as i128;
-        let amount_b = (pool_info.reserve_b as u128 * share) as i128;
-
-        // Update pool reserves
-        pool_info.reserve_a -= amount_a;
-        pool_info.reserve_b -= amount_b;
-        pool_info.total_liquidity -= amount_a + amount_b;
-        pool_info.lp_token_supply -= lp_token_amount;
-
-        env.storage().instance().set(&pool_key, &pool_info);
-
-        // Update provider's position
-        position.amount -= amount_a + amount_b;
-        position.lp_token_balance -= lp_token_amount;
-
-        env.storage()
-            .instance()
-            .set(&provider_key, &position);
-
-        // Emit liquidity event
-        event!(
-            env,
-            LiquidityEvent {
-                provider: provider.clone(),
-                token_a_amount: amount_a,
-                token_b_amount: amount_b,
-                lp_tokens: lp_token_amount,
-                is_add: false,
+        let result = (|| {
+            let mut pool_info = read_pool_info(&env)?;
+            let mut position = read_position(&env, &provider)?;
+            if position.lp_token_balance < lp_token_amount {
+                return Err(ContractError::InsufficientLpBalance);
             }
-        );
 
-        (amount_a, amount_b)
+            let prev_supply = pool_info.lp_token_supply;
+            let prev_position_lp = position.lp_token_balance;
+            let (amount_a, amount_b) = quote_withdrawal(
+                pool_info.reserve_a,
+                pool_info.reserve_b,
+                prev_supply,
+                lp_token_amount,
+            )?;
+
+            let burned_pool_basis = checked_div(
+                checked_mul(pool_info.total_liquidity, lp_token_amount)?,
+                prev_supply,
+            )?;
+            let burned_position_basis = checked_div(
+                checked_mul(position.amount, lp_token_amount)?,
+                prev_position_lp,
+            )?;
+
+            pool_info.reserve_a = checked_sub(pool_info.reserve_a, amount_a)?;
+            pool_info.reserve_b = checked_sub(pool_info.reserve_b, amount_b)?;
+            pool_info.total_liquidity = checked_sub(pool_info.total_liquidity, burned_pool_basis)?;
+            pool_info.lp_token_supply = checked_sub(prev_supply, lp_token_amount)?;
+            write_pool_info(&env, &pool_info);
+
+            position.lp_token_balance = checked_sub(prev_position_lp, lp_token_amount)?;
+            position.amount = checked_sub(position.amount, burned_position_basis)?;
+            write_or_prune_position(&env, &provider, &position);
+            extend_instance_ttl(&env);
+
+            let contract_address = env.current_contract_address();
+            TokenClient::new(&env, &pool_info.token_a).transfer(
+                &contract_address,
+                &provider,
+                &amount_a,
+            );
+            TokenClient::new(&env, &pool_info.token_b).transfer(
+                &contract_address,
+                &provider,
+                &amount_b,
+            );
+
+            events::emit_liquidity(&env, provider, amount_a, amount_b, lp_token_amount, false);
+            Ok((amount_a, amount_b))
+        })();
+
+        exit_non_reentrant(&env);
+        result
     }
 
-    /// Swap exact tokens for tokens using constant product formula
-    /// Returns the amount of output tokens received
+    /// Swaps an exact `amount_in` of `token_in` for at least `amount_out_min` of the paired token.
+    ///
+    /// Fees remain in the pool reserves, accruing value to liquidity providers.
+    ///
+    /// # Errors
+    /// - [`ContractError::InvalidAmount`] if `amount_in <= 0` or `amount_out_min < 0`.
+    /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::InvalidToken`] if `token_in` is neither `token_a` nor `token_b`.
+    /// - [`ContractError::InvalidReserve`] if either reserve is non-positive.
+    /// - [`ContractError::InvalidOutput`] if the computed output rounds down to zero.
+    /// - [`ContractError::SlippageExceeded`] if the computed output is below `amount_out_min`.
+    /// - [`ContractError::ArithmeticOverflow`] on checked integer overflow.
+    /// - [`ContractError::Reentrancy`] if reentered during token transfer.
     pub fn swap_exact_tokens_for_tokens(
         env: Env,
         trader: Address,
         token_in: Address,
         amount_in: i128,
         amount_out_min: i128,
-    ) -> i128 {
+    ) -> Result<i128, ContractError> {
         trader.require_auth();
-
-        let pool_key = PoolDataKey::PoolInfo;
-        let mut pool_info: PoolInfo = env
-            .storage()
-            .instance()
-            .get(&pool_key)
-            .unwrap_or_else(|| panic!("Pool not initialized"));
-
-        // Determine which token is being swapped
-        let (input_reserve, output_reserve, token_out) = if token_in == pool_info.token_a {
-            (pool_info.reserve_a, pool_info.reserve_b, pool_info.token_b.clone())
-        } else if token_in == pool_info.token_b {
-            (pool_info.reserve_b, pool_info.reserve_a, pool_info.token_a.clone())
-        } else {
-            panic!("Invalid token for this pool");
-        };
-
-        // Get current fee rate
-        let fee_rate: u32 = env.storage().instance().get(&PoolDataKey::FeeRate)
-            .unwrap_or(30u32);
-
-        // Apply fee (basis points)
-        let fee = (amount_in * fee_rate as i128) / 10000;
-        let amount_in_with_fee = amount_in - fee;
-
-        // Calculate output using constant product formula: x * y = k
-        // amount_out = (output_reserve * amount_in_with_fee) / (input_reserve + amount_in_with_fee)
-        let amount_out = (output_reserve * amount_in_with_fee) / (input_reserve + amount_in_with_fee);
-
-        if amount_out < amount_out_min {
-            panic!("Slippage tolerance exceeded");
+        validate_positive_amount(amount_in)?;
+        if amount_out_min < 0 {
+            return Err(ContractError::InvalidAmount);
         }
+        enter_non_reentrant(&env)?;
 
-        // Update pool reserves
-        if token_in == pool_info.token_a {
-            pool_info.reserve_a += amount_in;
-            pool_info.reserve_b -= amount_out;
-        } else {
-            pool_info.reserve_b += amount_in;
-            pool_info.reserve_a -= amount_out;
-        }
+        let result = (|| {
+            let mut pool_info = read_pool_info(&env)?;
+            let (input_reserve, output_reserve, token_out, is_a_to_b) =
+                if token_in == pool_info.token_a {
+                    (
+                        pool_info.reserve_a,
+                        pool_info.reserve_b,
+                        pool_info.token_b.clone(),
+                        true,
+                    )
+                } else if token_in == pool_info.token_b {
+                    (
+                        pool_info.reserve_b,
+                        pool_info.reserve_a,
+                        pool_info.token_a.clone(),
+                        false,
+                    )
+                } else {
+                    return Err(ContractError::InvalidToken);
+                };
 
-        env.storage().instance().set(&pool_key, &pool_info);
-
-        // Emit swap event
-        event!(
-            env,
-            SwapEvent {
-                trader: trader.clone(),
-                token_in: token_in.clone(),
-                amount_in,
-                token_out: token_out.clone(),
-                amount_out,
+            let fee_rate = read_fee_rate(&env);
+            let amount_out = quote_swap_output(input_reserve, output_reserve, amount_in, fee_rate)?;
+            if amount_out < amount_out_min {
+                return Err(ContractError::SlippageExceeded);
             }
-        );
 
-        amount_out
+            if is_a_to_b {
+                pool_info.reserve_a = checked_add(pool_info.reserve_a, amount_in)?;
+                pool_info.reserve_b = checked_sub(pool_info.reserve_b, amount_out)?;
+            } else {
+                pool_info.reserve_b = checked_add(pool_info.reserve_b, amount_in)?;
+                pool_info.reserve_a = checked_sub(pool_info.reserve_a, amount_out)?;
+            }
+            write_pool_info(&env, &pool_info);
+            extend_instance_ttl(&env);
+
+            let contract_address = env.current_contract_address();
+            TokenClient::new(&env, &token_in).transfer(&trader, &contract_address, &amount_in);
+            TokenClient::new(&env, &token_out).transfer(&contract_address, &trader, &amount_out);
+
+            events::emit_swap(&env, trader, token_in, amount_in, token_out, amount_out);
+            Ok(amount_out)
+        })();
+
+        exit_non_reentrant(&env);
+        result
     }
 
-    /// Get current pool information
-    pub fn get_pool_info(env: Env) -> PoolInfo {
-        let pool_key = PoolDataKey::PoolInfo;
-        env.storage()
-            .instance()
-            .get(&pool_key)
-            .unwrap_or_else(|| panic!("Pool not initialized"))
+    /// Returns the current pool reserves, token addresses, and LP share supply.
+    ///
+    /// # Errors
+    /// - [`ContractError::NotInitialized`] if the pool has not been initialized.
+    pub fn get_pool_info(env: Env) -> Result<PoolInfo, ContractError> {
+        read_pool_info(&env)
     }
 
-    /// Get liquidity position for a provider
+    /// Returns `provider`'s current liquidity position, or zeroes if none exists.
     pub fn get_liquidity_position(env: Env, provider: Address) -> LiquidityPosition {
-        let provider_key = PoolDataKey::LiquidityProvider(provider);
-        env.storage()
-            .instance()
-            .get(&provider_key)
-            .unwrap_or(LiquidityPosition {
-                amount: 0,
-                lp_token_balance: 0,
-            })
+        read_position_or_default(&env, &provider)
     }
 }
