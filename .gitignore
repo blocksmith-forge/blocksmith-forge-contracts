@@ -1,11 +1,15 @@
 # Rust
 /target/
 **/*.rs.bk
-Cargo.lock
+*.profraw
+*.profdata
+lcov.info
+coverage/
 
 # Soroban
 *.wasm
-soroban/
+.soroban/
+test_snapshots/
 
 # IDE
 .vscode/
