@@ -14,6 +14,10 @@ pub enum PoolDataKey {
     Admin,
     /// Instance key storing the swap fee rate in basis points (`u32`).
     FeeRate,
+    /// Instance key storing a proposed administrator address.
+    PendingAdmin,
+    /// Instance key storing the pool pause state.
+    Paused,
     /// Temporary key guarding against reentrancy across external token calls.
     ReentrancyLock,
 }
@@ -70,6 +74,28 @@ pub struct FeeRateUpdatedEvent {
     pub old_fee_rate: u32,
     /// New swap fee rate in basis points.
     pub new_fee_rate: u32,
+}
+
+/// Event emitted when an administrator transfer is proposed or accepted.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminEvent {
+    /// Current administrator proposing or completing the transfer.
+    pub admin: Address,
+    /// Proposed or newly accepted administrator.
+    pub new_admin: Address,
+    /// `true` when this event records a proposal.
+    pub proposed: bool,
+}
+
+/// Event emitted when the administrator pauses or resumes pool operations.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PauseEvent {
+    /// Administrator authorizing the state change.
+    pub admin: Address,
+    /// Whether the pool is paused after this change.
+    pub paused: bool,
 }
 
 /// Event emitted after a successful token swap.

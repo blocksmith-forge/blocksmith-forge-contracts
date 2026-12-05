@@ -17,7 +17,7 @@ pub enum ContractError {
     AdminNotSet = 4,
     /// The supplied fee rate exceeds `MAX_FEE_BPS`.
     InvalidFeeRate = 5,
-    /// A token amount, LP amount, or minimum output parameter is invalid.
+    /// A token amount, LP amount, or minimum amount is invalid.
     InvalidAmount = 6,
     /// `token_a` and `token_b` must be distinct addresses.
     InvalidTokenPair = 7,
@@ -27,7 +27,7 @@ pub enum ContractError {
     InsufficientLpBalance = 9,
     /// The provider has no active liquidity position in this pool.
     NoLiquidityPosition = 10,
-    /// The swap output is lower than the trader's `amount_out_min`.
+    /// A swap output or liquidity amount is below the caller's minimum.
     SlippageExceeded = 11,
     /// An arithmetic operation overflowed or underflowed `i128`.
     ArithmeticOverflow = 12,
@@ -45,4 +45,10 @@ pub enum ContractError {
     AmountOutTooSmall = 18,
     /// A reentrant call into the pool was detected during an external token transfer.
     Reentrancy = 19,
+    /// The transaction deadline is earlier than the current ledger sequence.
+    DeadlineExpired = 20,
+    /// Liquidity additions and swaps are disabled while the pool is paused.
+    Paused = 21,
+    /// No pending administrator transfer has been proposed.
+    PendingAdminNotSet = 22,
 }

@@ -80,7 +80,12 @@ pub fn integer_sqrt(value: i128) -> i128 {
     result
 }
 
-/// Computes matched deposit amounts and LP shares for either an initial or subsequent deposit.
+/// Computes matched deposit amounts and LP shares for an initial or subsequent deposit.
+///
+/// The initial LP supply is `floor(sqrt(amount_a * amount_b))`; subsequent minting
+/// rounds down so existing LPs are not diluted. For subsequent deposits, the
+/// reserve-matched input amount rounds up so the pool does not accept less than
+/// the proportional reserve value required for the chosen limiting token.
 pub fn quote_deposit(
     pool_info: &PoolInfo,
     amount_a: i128,
@@ -113,6 +118,8 @@ pub fn quote_deposit(
     let (used_a, used_b) =
         compute_optimal_amounts(amount_a, amount_b, pool_info.reserve_a, pool_info.reserve_b)?;
 
+    // Both proportional share estimates round down; minting the smaller estimate
+    // favors the pool and prevents an LP from receiving excess shares.
     let ratio_a = checked_div(
         checked_mul(used_a, pool_info.lp_token_supply)?,
         pool_info.reserve_a,
@@ -134,14 +141,17 @@ pub fn quote_deposit(
     })
 }
 
-/// Matches `(amount_a, amount_b)` to the current pool reserve ratio without exceeding either input.
+/// Matches `(amount_a, amount_b)` to the reserve ratio without exceeding either input.
+///
+/// The required counterpart token rounds up, favoring the pool by avoiding
+/// underpayment caused by integer truncation.
 fn compute_optimal_amounts(
     amount_a: i128,
     amount_b: i128,
     reserve_a: i128,
     reserve_b: i128,
 ) -> Result<(i128, i128), ContractError> {
-    let optimal_b = checked_div(checked_mul(amount_a, reserve_b)?, reserve_a)?;
+    let optimal_b = div_ceil(checked_mul(amount_a, reserve_b)?, reserve_a)?;
     if optimal_b <= amount_b {
         if optimal_b <= 0 {
             return Err(ContractError::InvalidPoolRatio);
@@ -149,7 +159,7 @@ fn compute_optimal_amounts(
         return Ok((amount_a, optimal_b));
     }
 
-    let optimal_a = checked_div(checked_mul(amount_b, reserve_a)?, reserve_b)?;
+    let optimal_a = div_ceil(checked_mul(amount_b, reserve_a)?, reserve_b)?;
     if optimal_a <= 0 {
         return Err(ContractError::InvalidPoolRatio);
     }
@@ -157,6 +167,9 @@ fn compute_optimal_amounts(
 }
 
 /// Computes underlying token withdrawal amounts for burning `lp_token_amount` shares.
+///
+/// Both payouts round down, favoring the pool and ensuring withdrawals never
+/// transfer more than the burned shares' proportional reserves.
 pub fn quote_withdrawal(
     reserve_a: i128,
     reserve_b: i128,
@@ -180,6 +193,9 @@ pub fn quote_withdrawal(
 }
 
 /// Computes the constant-product swap output using exact basis-point fee scaling.
+///
+/// The output rounds down, favoring the pool. This exact-input interface has no
+/// inverse quote; any future exact-output interface must round required inputs up.
 ///
 /// Formula:
 /// `amount_out = floor((output_reserve * amount_in * (10_000 - fee_rate)) / (input_reserve * 10_000 + amount_in * (10_000 - fee_rate)))`
@@ -215,4 +231,13 @@ pub fn quote_swap_output(
     }
 
     Ok(amount_out)
+}
+
+fn div_ceil(numerator: i128, denominator: i128) -> Result<i128, ContractError> {
+    let quotient = checked_div(numerator, denominator)?;
+    if numerator % denominator == 0 {
+        Ok(quotient)
+    } else {
+        checked_add(quotient, 1)
+    }
 }

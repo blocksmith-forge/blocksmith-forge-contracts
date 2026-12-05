@@ -66,6 +66,34 @@ pub fn write_admin(env: &Env, admin: &Address) {
     env.storage().instance().set(&PoolDataKey::Admin, admin);
 }
 
+/// Reads the proposed administrator or returns [`ContractError::PendingAdminNotSet`].
+pub fn read_pending_admin(env: &Env) -> Result<Address, ContractError> {
+    env.storage()
+        .instance()
+        .get(&PoolDataKey::PendingAdmin)
+        .ok_or(ContractError::PendingAdminNotSet)
+}
+
+/// Stores a proposed administrator in instance storage.
+pub fn write_pending_admin(env: &Env, admin: &Address) {
+    env.storage()
+        .instance()
+        .set(&PoolDataKey::PendingAdmin, admin);
+}
+
+/// Reads the pause state, defaulting to `false`.
+pub fn is_paused(env: &Env) -> bool {
+    env.storage()
+        .instance()
+        .get(&PoolDataKey::Paused)
+        .unwrap_or(false)
+}
+
+/// Stores the pool pause state in instance storage.
+pub fn write_paused(env: &Env, paused: bool) {
+    env.storage().instance().set(&PoolDataKey::Paused, &paused);
+}
+
 /// Reads the swap fee rate in basis points, defaulting to `DEFAULT_FEE_BPS`.
 pub fn read_fee_rate(env: &Env) -> u32 {
     env.storage()

@@ -154,16 +154,23 @@ fn test_uninitialized_state_errors_and_defaults() {
         Err(Ok(ContractError::NotInitialized))
     );
     assert_eq!(
-        ctx.pool.try_add_liquidity(&stranger, &10_000, &10_000),
-        Err(Ok(ContractError::NotInitialized))
-    );
-    assert_eq!(
-        ctx.pool.try_remove_liquidity(&stranger, &1_000),
+        ctx.pool
+            .try_add_liquidity(&stranger, &10_000, &10_000, &0, &0, &u32::MAX),
         Err(Ok(ContractError::NotInitialized))
     );
     assert_eq!(
         ctx.pool
-            .try_swap_exact_tokens_for_tokens(&stranger, &ctx.token_a_id, &1_000, &1),
+            .try_remove_liquidity(&stranger, &1_000, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::NotInitialized))
+    );
+    assert_eq!(
+        ctx.pool.try_swap_exact_tokens_for_tokens(
+            &stranger,
+            &ctx.token_a_id,
+            &1_000,
+            &1,
+            &u32::MAX
+        ),
         Err(Ok(ContractError::NotInitialized))
     );
 }
@@ -224,6 +231,111 @@ fn test_set_fee_rate_requires_auth() {
 }
 
 #[test]
+fn test_two_step_admin_transfer_and_authentication() {
+    let ctx = setup_initialized();
+    let next_admin = Address::generate(&ctx.env);
+    let stranger = Address::generate(&ctx.env);
+
+    assert_eq!(
+        ctx.pool.try_accept_admin(&next_admin),
+        Err(Ok(ContractError::PendingAdminNotSet))
+    );
+    assert_eq!(
+        ctx.pool.try_propose_admin(&stranger, &next_admin),
+        Err(Ok(ContractError::NotAuthorized))
+    );
+
+    ctx.pool.propose_admin(&ctx.admin, &next_admin);
+    assert_eq!(
+        ctx.pool.try_accept_admin(&stranger),
+        Err(Ok(ContractError::NotAuthorized))
+    );
+    ctx.pool.accept_admin(&next_admin);
+    assert_eq!(ctx.pool.get_admin(), next_admin);
+    assert_eq!(
+        ctx.pool.try_set_fee_rate(&ctx.admin, &50),
+        Err(Ok(ContractError::NotAuthorized))
+    );
+    ctx.pool.set_fee_rate(&next_admin, &50);
+    assert_eq!(ctx.pool.get_fee_rate(), 50);
+    assert_eq!(
+        ctx.pool.try_accept_admin(&next_admin),
+        Err(Ok(ContractError::PendingAdminNotSet))
+    );
+}
+
+#[test]
+#[should_panic]
+fn test_propose_admin_requires_current_admin_auth() {
+    let ctx = setup_initialized();
+    let next_admin = Address::generate(&ctx.env);
+    ctx.env.mock_auths(&[]);
+    ctx.pool.propose_admin(&ctx.admin, &next_admin);
+}
+
+#[test]
+#[should_panic]
+fn test_accept_admin_requires_proposed_admin_auth() {
+    let ctx = setup_initialized();
+    let next_admin = Address::generate(&ctx.env);
+    ctx.pool.propose_admin(&ctx.admin, &next_admin);
+    ctx.env.mock_auths(&[]);
+    ctx.pool.accept_admin(&next_admin);
+}
+
+#[test]
+#[should_panic]
+fn test_pause_requires_admin_auth() {
+    let ctx = setup_initialized();
+    ctx.env.mock_auths(&[]);
+    ctx.pool.pause(&ctx.admin);
+}
+
+#[test]
+#[should_panic]
+fn test_unpause_requires_admin_auth() {
+    let ctx = setup_initialized();
+    ctx.pool.pause(&ctx.admin);
+    ctx.env.mock_auths(&[]);
+    ctx.pool.unpause(&ctx.admin);
+}
+
+#[test]
+fn test_pause_blocks_adds_and_swaps_but_allows_withdrawals() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.token_a_admin.mint(&trader, &10_000);
+    ctx.token_b_admin.mint(&trader, &10_000);
+    let shares = ctx
+        .pool
+        .add_liquidity(&lp, &10_000, &10_000, &0, &0, &u32::MAX);
+
+    assert_eq!(
+        ctx.pool.try_pause(&Address::generate(&ctx.env)),
+        Err(Ok(ContractError::NotAuthorized))
+    );
+    ctx.pool.pause(&ctx.admin);
+    assert!(ctx.pool.get_paused());
+    assert_eq!(
+        ctx.pool
+            .try_add_liquidity(&lp, &1_000, &1_000, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::Paused))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &100, &0, &u32::MAX),
+        Err(Ok(ContractError::Paused))
+    );
+
+    assert!(ctx.pool.remove_liquidity(&lp, &shares, &0, &0, &u32::MAX).0 > 0);
+    ctx.pool.unpause(&ctx.admin);
+    assert!(!ctx.pool.get_paused());
+}
+
+#[test]
 fn test_add_liquidity_initial_and_subsequent_optimal_matching() {
     let ctx = setup_initialized();
     let lp1 = Address::generate(&ctx.env);
@@ -235,7 +347,9 @@ fn test_add_liquidity_initial_and_subsequent_optimal_matching() {
     ctx.token_b_admin.mint(&lp2, &500_000);
 
     // Initial deposit: sqrt(100_000 * 100_000) = 100_000; 1_000 locked, 99_000 minted.
-    let minted1 = ctx.pool.add_liquidity(&lp1, &100_000, &100_000);
+    let minted1 = ctx
+        .pool
+        .add_liquidity(&lp1, &100_000, &100_000, &0, &0, &u32::MAX);
     assert_eq!(minted1, 99_000);
 
     let info = ctx.pool.get_pool_info();
@@ -263,13 +377,17 @@ fn test_add_liquidity_initial_and_subsequent_optimal_matching() {
     );
 
     // Subsequent skewed deposit: max (40_000, 90_000) -> optimal matched (40_000, 40_000).
-    let minted2 = ctx.pool.add_liquidity(&lp2, &40_000, &90_000);
+    let minted2 = ctx
+        .pool
+        .add_liquidity(&lp2, &40_000, &90_000, &0, &0, &u32::MAX);
     assert_eq!(minted2, 40_000);
     assert_eq!(ctx.token_a.balance(&lp2), 500_000 - 40_000);
     assert_eq!(ctx.token_b.balance(&lp2), 500_000 - 40_000);
 
     // Subsequent deposit limited on token_a side: max (80_000, 20_000) -> optimal (20_000, 20_000).
-    let minted3 = ctx.pool.add_liquidity(&lp2, &80_000, &20_000);
+    let minted3 = ctx
+        .pool
+        .add_liquidity(&lp2, &80_000, &20_000, &0, &0, &u32::MAX);
     assert_eq!(minted3, 20_000);
     assert_eq!(
         ctx.pool.get_liquidity_position(&lp2).lp_token_balance,
@@ -290,14 +408,17 @@ fn test_add_liquidity_after_swap_skewed_coprime_reserves() {
     ctx.token_b_admin.mint(&lp2, &1_000_000);
     ctx.token_a_admin.mint(&trader, &100_000);
 
-    ctx.pool.add_liquidity(&lp1, &100_000, &100_000);
-    let out = ctx
-        .pool
-        .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &17_321, &1);
+    ctx.pool
+        .add_liquidity(&lp1, &100_000, &100_000, &0, &0, &u32::MAX);
+    let out =
+        ctx.pool
+            .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &17_321, &1, &u32::MAX);
     assert!(out > 0);
 
     // Reserves are now skewed/likely coprime; lp2 can still deposit without exact-gcd math.
-    let minted = ctx.pool.add_liquidity(&lp2, &50_000, &50_000);
+    let minted = ctx
+        .pool
+        .add_liquidity(&lp2, &50_000, &50_000, &0, &0, &u32::MAX);
     assert!(minted > 0);
     let info = ctx.pool.get_pool_info();
     assert_eq!(ctx.token_a.balance(&ctx.pool_id), info.reserve_a);
@@ -312,25 +433,77 @@ fn test_add_liquidity_validation_and_edge_errors() {
     ctx.token_b_admin.mint(&lp, &10_000_000);
 
     assert_eq!(
-        ctx.pool.try_add_liquidity(&lp, &0, &10_000),
+        ctx.pool
+            .try_add_liquidity(&lp, &0, &10_000, &0, &0, &u32::MAX),
         Err(Ok(ContractError::InvalidAmount))
     );
     assert_eq!(
-        ctx.pool.try_add_liquidity(&lp, &10_000, &-1),
+        ctx.pool
+            .try_add_liquidity(&lp, &10_000, &-1, &0, &0, &u32::MAX),
         Err(Ok(ContractError::InvalidAmount))
     );
     // Initial liquidity <= MINIMUM_LIQUIDITY (1_000) is rejected.
     assert_eq!(
-        ctx.pool.try_add_liquidity(&lp, &1_000, &1_000),
+        ctx.pool
+            .try_add_liquidity(&lp, &1_000, &1_000, &0, &0, &u32::MAX),
         Err(Ok(ContractError::InsufficientLiquidity))
     );
 
     // Valid initial skewed pool (1_000_000 : 10_000) -> 100:1 ratio.
-    ctx.pool.add_liquidity(&lp, &1_000_000, &10_000);
+    ctx.pool
+        .add_liquidity(&lp, &1_000_000, &10_000, &0, &0, &u32::MAX);
     // Tiny amount_a = 1 -> optimal_b = 0 -> InvalidPoolRatio.
     assert_eq!(
-        ctx.pool.try_add_liquidity(&lp, &1, &1_000),
-        Err(Ok(ContractError::InvalidPoolRatio))
+        ctx.pool
+            .try_add_liquidity(&lp, &1, &1_000, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::InsufficientLiquidity))
+    );
+}
+
+#[test]
+fn test_liquidity_minimums_and_deadlines() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.token_a_admin.mint(&trader, &10_000);
+    ctx.token_b_admin.mint(&trader, &10_000);
+    let shares = ctx
+        .pool
+        .add_liquidity(&lp, &10_000, &10_000, &0, &0, &u32::MAX);
+
+    assert_eq!(
+        ctx.pool
+            .try_add_liquidity(&lp, &1_000, &1_000, &1_001, &1_001, &u32::MAX),
+        Err(Ok(ContractError::SlippageExceeded))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_add_liquidity(&lp, &1_000, &1_000, &-1, &0, &u32::MAX),
+        Err(Ok(ContractError::InvalidAmount))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_remove_liquidity(&lp, &shares, &10_001, &10_001, &u32::MAX),
+        Err(Ok(ContractError::SlippageExceeded))
+    );
+
+    ctx.env
+        .ledger()
+        .with_mut(|ledger| ledger.sequence_number = 10);
+    assert_eq!(
+        ctx.pool.try_add_liquidity(&lp, &1_000, &1_000, &0, &0, &9),
+        Err(Ok(ContractError::DeadlineExpired))
+    );
+    assert_eq!(
+        ctx.pool.try_remove_liquidity(&lp, &shares, &0, &0, &9),
+        Err(Ok(ContractError::DeadlineExpired))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &100, &0, &9),
+        Err(Ok(ContractError::DeadlineExpired))
     );
 }
 
@@ -340,7 +513,8 @@ fn test_add_liquidity_requires_provider_auth() {
     let ctx = setup_initialized();
     let lp = Address::generate(&ctx.env);
     ctx.env.mock_auths(&[]);
-    ctx.pool.add_liquidity(&lp, &10_000, &10_000);
+    ctx.pool
+        .add_liquidity(&lp, &10_000, &10_000, &0, &0, &u32::MAX);
 }
 
 #[test]
@@ -353,23 +527,25 @@ fn test_remove_liquidity_partial_full_and_after_swaps() {
     ctx.token_b_admin.mint(&lp1, &100_000);
     ctx.token_a_admin.mint(&trader, &500_000);
 
-    let minted = ctx.pool.add_liquidity(&lp1, &100_000, &100_000);
+    let minted = ctx
+        .pool
+        .add_liquidity(&lp1, &100_000, &100_000, &0, &0, &u32::MAX);
     assert_eq!(minted, 99_000);
 
     // Massive swap increases reserve_a + reserve_b far beyond initial deposit sum (200_000).
-    let out = ctx
-        .pool
-        .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &500_000, &1);
+    let out =
+        ctx.pool
+            .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &500_000, &1, &u32::MAX);
     assert!(out > 0);
     let info_after_swap = ctx.pool.get_pool_info();
     assert!(info_after_swap.reserve_a + info_after_swap.reserve_b > 200_000);
 
     // Partial withdrawal of 49_500 LP shares (50% of lp1's shares).
-    let (withdrawn_a1, withdrawn_b1) = ctx.pool.remove_liquidity(&lp1, &49_500);
+    let (withdrawn_a1, withdrawn_b1) = ctx.pool.remove_liquidity(&lp1, &49_500, &0, &0, &u32::MAX);
     assert!(withdrawn_a1 > 0 && withdrawn_b1 > 0);
 
     // Remaining withdrawal succeeds without ArithmeticOverflow and prunes storage.
-    let (withdrawn_a2, withdrawn_b2) = ctx.pool.remove_liquidity(&lp1, &49_500);
+    let (withdrawn_a2, withdrawn_b2) = ctx.pool.remove_liquidity(&lp1, &49_500, &0, &0, &u32::MAX);
     assert!(withdrawn_a2 > 0 && withdrawn_b2 > 0);
     assert_eq!(ctx.pool.get_liquidity_position(&lp1).lp_token_balance, 0);
 
@@ -395,22 +571,26 @@ fn test_remove_liquidity_failure_cases() {
     let stranger = Address::generate(&ctx.env);
     ctx.token_a_admin.mint(&lp, &100_000);
     ctx.token_b_admin.mint(&lp, &100_000);
-    let minted = ctx.pool.add_liquidity(&lp, &100_000, &100_000);
+    let minted = ctx
+        .pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
 
     assert_eq!(
-        ctx.pool.try_remove_liquidity(&lp, &0),
+        ctx.pool.try_remove_liquidity(&lp, &0, &0, &0, &u32::MAX),
         Err(Ok(ContractError::InvalidAmount))
     );
     assert_eq!(
-        ctx.pool.try_remove_liquidity(&lp, &-5),
+        ctx.pool.try_remove_liquidity(&lp, &-5, &0, &0, &u32::MAX),
         Err(Ok(ContractError::InvalidAmount))
     );
     assert_eq!(
-        ctx.pool.try_remove_liquidity(&stranger, &1),
+        ctx.pool
+            .try_remove_liquidity(&stranger, &1, &0, &0, &u32::MAX),
         Err(Ok(ContractError::NoLiquidityPosition))
     );
     assert_eq!(
-        ctx.pool.try_remove_liquidity(&lp, &(minted + 1)),
+        ctx.pool
+            .try_remove_liquidity(&lp, &(minted + 1), &0, &0, &u32::MAX),
         Err(Ok(ContractError::InsufficientLpBalance))
     );
 
@@ -420,12 +600,26 @@ fn test_remove_liquidity_failure_cases() {
     let lp2 = Address::generate(&ctx2.env);
     ctx2.token_a_admin.mint(&lp2, &10_000);
     ctx2.token_b_admin.mint(&lp2, &1_000_000_000);
-    ctx2.pool.add_liquidity(&lp2, &10_000, &1_000_000_000);
+    ctx2.pool
+        .add_liquidity(&lp2, &10_000, &1_000_000_000, &0, &0, &u32::MAX);
     // supply = sqrt(10^13) = 3_162_277; burning 1 share yields 10_000 * 1 / 3_162_277 = 0 token_a.
     assert_eq!(
-        ctx2.pool.try_remove_liquidity(&lp2, &1),
+        ctx2.pool.try_remove_liquidity(&lp2, &1, &0, &0, &u32::MAX),
         Err(Ok(ContractError::AmountOutTooSmall))
     );
+}
+
+#[test]
+#[should_panic]
+fn test_remove_liquidity_requires_provider_auth() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.pool
+        .add_liquidity(&lp, &10_000, &10_000, &0, &0, &u32::MAX);
+    ctx.env.mock_auths(&[]);
+    ctx.pool.remove_liquidity(&lp, &1_000, &0, &0, &u32::MAX);
 }
 
 #[test]
@@ -439,13 +633,14 @@ fn test_swap_both_directions_fee_k_invariant_and_events() {
     ctx.token_a_admin.mint(&trader, &100_000);
     ctx.token_b_admin.mint(&trader, &100_000);
 
-    ctx.pool.add_liquidity(&lp, &1_000_000, &1_000_000);
+    ctx.pool
+        .add_liquidity(&lp, &1_000_000, &1_000_000, &0, &0, &u32::MAX);
     let k_before = 1_000_000i128 * 1_000_000i128;
 
     // Swap A -> B: expected = floor(1_000_000 * 10_000 * 9970 / (1_000_000 * 10_000 + 10_000 * 9970)) = 9871
-    let out_b = ctx
-        .pool
-        .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &10_000, &9_871);
+    let out_b =
+        ctx.pool
+            .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &10_000, &9_871, &u32::MAX);
     assert_eq!(out_b, 9_871);
 
     let info_mid = ctx.pool.get_pool_info();
@@ -470,9 +665,9 @@ fn test_swap_both_directions_fee_k_invariant_and_events() {
     );
 
     // Swap B -> A.
-    let out_a = ctx
-        .pool
-        .swap_exact_tokens_for_tokens(&trader, &ctx.token_b_id, &10_000, &1);
+    let out_a =
+        ctx.pool
+            .swap_exact_tokens_for_tokens(&trader, &ctx.token_b_id, &10_000, &1, &u32::MAX);
     assert!(out_a > 0);
     let info_end = ctx.pool.get_pool_info();
     assert!(info_end.reserve_a * info_end.reserve_b >= info_mid.reserve_a * info_mid.reserve_b);
@@ -492,39 +687,61 @@ fn test_swap_failures_and_slippage() {
     // Swap against empty reserves fails with InvalidReserve.
     assert_eq!(
         ctx.pool
-            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &100, &1),
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &100, &1, &u32::MAX),
         Err(Ok(ContractError::InvalidReserve))
     );
 
-    ctx.pool.add_liquidity(&lp, &100_000, &100_000);
+    ctx.pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
 
     assert_eq!(
         ctx.pool
-            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &0, &0),
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &0, &0, &u32::MAX),
         Err(Ok(ContractError::InvalidAmount))
     );
     assert_eq!(
         ctx.pool
-            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &100, &-1),
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &100, &-1, &u32::MAX),
         Err(Ok(ContractError::InvalidAmount))
     );
     assert_eq!(
         ctx.pool
-            .try_swap_exact_tokens_for_tokens(&trader, &fake_token, &100, &1),
+            .try_swap_exact_tokens_for_tokens(&trader, &fake_token, &100, &1, &u32::MAX),
         Err(Ok(ContractError::InvalidToken))
     );
     // Slippage exceeded.
     assert_eq!(
-        ctx.pool
-            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &1_000),
+        ctx.pool.try_swap_exact_tokens_for_tokens(
+            &trader,
+            &ctx.token_a_id,
+            &1_000,
+            &1_000,
+            &u32::MAX
+        ),
         Err(Ok(ContractError::SlippageExceeded))
     );
     // Micro-swap where output rounds to 0 -> InvalidOutput.
     assert_eq!(
         ctx.pool
-            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1, &0),
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1, &0, &u32::MAX),
         Err(Ok(ContractError::InvalidOutput))
     );
+}
+
+#[test]
+#[should_panic]
+fn test_swap_requires_trader_auth() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.token_a_admin.mint(&trader, &1_000);
+    ctx.pool
+        .add_liquidity(&lp, &10_000, &10_000, &0, &0, &u32::MAX);
+    ctx.env.mock_auths(&[]);
+    ctx.pool
+        .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &100, &0, &u32::MAX);
 }
 
 #[test]
@@ -533,7 +750,8 @@ fn test_storage_placement_and_ttl_extension() {
     let lp = Address::generate(&ctx.env);
     ctx.token_a_admin.mint(&lp, &100_000);
     ctx.token_b_admin.mint(&lp, &100_000);
-    ctx.pool.add_liquidity(&lp, &100_000, &100_000);
+    ctx.pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
 
     // Advance ledger close to TTL threshold and invoke a mutation to extend TTLs.
     ctx.env.ledger().with_mut(|li| {
@@ -568,7 +786,7 @@ impl ReentrantToken {
             .unwrap();
         let pool = AMMPoolClient::new(&env, &target);
         // Attempt reentrancy during token transfer: Soroban host aborts re-entry.
-        let res = pool.try_remove_liquidity(&from, &1);
+        let res = pool.try_remove_liquidity(&from, &1, &0, &0, &u32::MAX);
         assert!(res.is_err());
     }
 }
@@ -591,7 +809,7 @@ fn test_reentrancy_guard_blocks_callback() {
 
     let pool = AMMPoolClient::new(&env, &pool_id);
     pool.initialize(&reentrant_token_id, &token_b_id, &admin);
-    let minted = pool.add_liquidity(&lp, &100_000, &100_000);
+    let minted = pool.add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
     assert_eq!(minted, 99_000);
 
     // Also verify contract-level reentrancy lock returns ContractError::Reentrancy.
@@ -654,6 +872,22 @@ fn test_math_unit_edge_cases() {
     assert_eq!(
         quote_deposit(&bad_pool2, 10_000, 10_000),
         Err(ContractError::InvalidReserve)
+    );
+
+    let rounding_pool = PoolInfo {
+        reserve_a: 3,
+        reserve_b: 2,
+        lp_token_supply: 6,
+        ..bad_pool2.clone()
+    };
+    let deposit = quote_deposit(&rounding_pool, 2, 2).unwrap();
+    assert_eq!(
+        (deposit.used_a, deposit.used_b, deposit.lp_tokens),
+        (2, 2, 4)
+    );
+    assert_eq!(
+        quote_deposit(&rounding_pool, 0, 1),
+        Err(ContractError::InvalidPoolRatio)
     );
 
     assert_eq!(

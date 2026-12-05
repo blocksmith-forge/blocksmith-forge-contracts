@@ -44,28 +44,31 @@ fn test_full_user_flow_lifecycle_and_token_conservation() {
     assert_eq!(pool.get_fee_rate(), 30);
 
     // 2. Initial liquidity from lp1 and subsequent liquidity from lp2.
-    let shares1 = pool.add_liquidity(&lp1, &400_000, &400_000);
+    let shares1 = pool.add_liquidity(&lp1, &400_000, &400_000, &0, &0, &u32::MAX);
     assert_eq!(shares1, 399_000);
-    let shares2 = pool.add_liquidity(&lp2, &200_000, &250_000);
+    let shares2 = pool.add_liquidity(&lp2, &200_000, &250_000, &0, &0, &u32::MAX);
     assert_eq!(shares2, 200_000);
 
     // 3. Traders swap in both directions.
-    let out1 = pool.swap_exact_tokens_for_tokens(&trader1, &token_a_id, &60_000, &50_000);
+    let out1 =
+        pool.swap_exact_tokens_for_tokens(&trader1, &token_a_id, &60_000, &50_000, &u32::MAX);
     assert!(out1 >= 50_000);
-    let out2 = pool.swap_exact_tokens_for_tokens(&trader2, &token_b_id, &45_000, &30_000);
+    let out2 =
+        pool.swap_exact_tokens_for_tokens(&trader2, &token_b_id, &45_000, &30_000, &u32::MAX);
     assert!(out2 >= 30_000);
 
     // 4. Admin updates fee rate to 100 bps (1%) and trader1 swaps again.
     pool.set_fee_rate(&admin, &100);
-    let out3 = pool.swap_exact_tokens_for_tokens(&trader1, &token_a_id, &30_000, &1);
+    let out3 = pool.swap_exact_tokens_for_tokens(&trader1, &token_a_id, &30_000, &1, &u32::MAX);
     assert!(out3 > 0);
 
     // 5. lp2 exits in two steps; lp1 exits completely.
-    let (w2a_part, w2b_part) = pool.remove_liquidity(&lp2, &(shares2 / 2));
+    let (w2a_part, w2b_part) = pool.remove_liquidity(&lp2, &(shares2 / 2), &0, &0, &u32::MAX);
     assert!(w2a_part > 0 && w2b_part > 0);
-    let (w2a_rest, w2b_rest) = pool.remove_liquidity(&lp2, &(shares2 - shares2 / 2));
+    let (w2a_rest, w2b_rest) =
+        pool.remove_liquidity(&lp2, &(shares2 - shares2 / 2), &0, &0, &u32::MAX);
     assert!(w2a_rest > 0 && w2b_rest > 0);
-    let (w1a, w1b) = pool.remove_liquidity(&lp1, &shares1);
+    let (w1a, w1b) = pool.remove_liquidity(&lp1, &shares1, &0, &0, &u32::MAX);
     assert!(w1a > 0 && w1b > 0);
 
     // 6. Verify strict reserve-to-balance matching and global token conservation.
@@ -84,6 +87,38 @@ fn test_full_user_flow_lifecycle_and_token_conservation() {
         .sum();
     assert_eq!(sum_a, total_supply_a);
     assert_eq!(sum_b, total_supply_b);
+}
+
+#[test]
+fn test_add_then_remove_never_returns_more_than_deposited() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let lp = Address::generate(&env);
+    let issuer = Address::generate(&env);
+    let token_a_id = env
+        .register_stellar_asset_contract_v2(issuer.clone())
+        .address();
+    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
+    let pool_id = env.register_contract(None, AMMPool);
+    let pool = AMMPoolClient::new(&env, &pool_id);
+    let token_a = TokenClient::new(&env, &token_a_id);
+    let token_b = TokenClient::new(&env, &token_b_id);
+    let sac_a = StellarAssetClient::new(&env, &token_a_id);
+    let sac_b = StellarAssetClient::new(&env, &token_b_id);
+    let deposited_a = 100_003i128;
+    let deposited_b = 200_009i128;
+    sac_a.mint(&lp, &deposited_a);
+    sac_b.mint(&lp, &deposited_b);
+    pool.initialize(&token_a_id, &token_b_id, &admin);
+
+    let shares = pool.add_liquidity(&lp, &deposited_a, &deposited_b, &0, &0, &u32::MAX);
+    let (returned_a, returned_b) = pool.remove_liquidity(&lp, &shares, &0, &0, &u32::MAX);
+
+    assert!(returned_a <= deposited_a);
+    assert!(returned_b <= deposited_b);
+    assert_eq!(token_a.balance(&pool_id), pool.get_pool_info().reserve_a);
+    assert_eq!(token_b.balance(&pool_id), pool.get_pool_info().reserve_b);
 }
 
 #[test]
@@ -121,7 +156,7 @@ fn test_property_fuzz_invariants_across_random_operations() {
     let total_b = initial_mint * (actors.len() as i128);
 
     // Seed initial liquidity.
-    pool.add_liquidity(&actors[0], &500_000, &500_000);
+    pool.add_liquidity(&actors[0], &500_000, &500_000, &0, &0, &u32::MAX);
 
     // Deterministic SplitMix64 PRNG for repeatable fuzz-style invariant verification.
     let mut seed: u64 = 0x5EED_CAFE_BABE_1234;
@@ -154,7 +189,13 @@ fn test_property_fuzz_invariants_across_random_operations() {
                     let k_before =
                         (info_before.reserve_a as u128) * (info_before.reserve_b as u128);
                     if pool
-                        .try_swap_exact_tokens_for_tokens(actor, token_in, &amount_in, &1)
+                        .try_swap_exact_tokens_for_tokens(
+                            actor,
+                            token_in,
+                            &amount_in,
+                            &1,
+                            &u32::MAX,
+                        )
                         .is_ok()
                     {
                         let info_after = pool.get_pool_info();
@@ -172,7 +213,7 @@ fn test_property_fuzz_invariants_across_random_operations() {
                 let amt_a = ((next_u64() % 100_000) + 1_000) as i128;
                 let amt_b = ((next_u64() % 100_000) + 1_000) as i128;
                 if token_a.balance(actor) >= amt_a && token_b.balance(actor) >= amt_b {
-                    let _ = pool.try_add_liquidity(actor, &amt_a, &amt_b);
+                    let _ = pool.try_add_liquidity(actor, &amt_a, &amt_b, &0, &0, &u32::MAX);
                 }
             }
             7..=8 => {
@@ -181,7 +222,7 @@ fn test_property_fuzz_invariants_across_random_operations() {
                 if pos.lp_token_balance > 0 {
                     let divisor = ((next_u64() % 4) + 1) as i128;
                     let burn = (pos.lp_token_balance / divisor).max(1);
-                    let _ = pool.try_remove_liquidity(actor, &burn);
+                    let _ = pool.try_remove_liquidity(actor, &burn, &0, &0, &u32::MAX);
                 }
             }
             _ => {
@@ -194,6 +235,7 @@ fn test_property_fuzz_invariants_across_random_operations() {
         // Global invariants checked after every single operation:
         env.budget().reset_unlimited();
         let info = pool.get_pool_info();
+        assert!(info.reserve_a > 0 && info.reserve_b > 0);
         assert_eq!(token_a.balance(&pool_id), info.reserve_a);
         assert_eq!(token_b.balance(&pool_id), info.reserve_b);
 

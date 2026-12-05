@@ -16,13 +16,14 @@ use crate::math::{
     quote_withdrawal, validate_positive_amount, DEFAULT_FEE_BPS, MAX_FEE_BPS,
 };
 use crate::storage::{
-    enter_non_reentrant, exit_non_reentrant, extend_instance_ttl, has_pool_info, read_admin,
-    read_fee_rate, read_pool_info, read_position, read_position_or_default, write_admin,
-    write_fee_rate, write_or_prune_position, write_pool_info,
+    enter_non_reentrant, exit_non_reentrant, extend_instance_ttl, has_pool_info, is_paused,
+    read_admin, read_fee_rate, read_pending_admin, read_pool_info, read_position,
+    read_position_or_default, write_admin, write_fee_rate, write_or_prune_position, write_paused,
+    write_pending_admin, write_pool_info,
 };
 pub use crate::types::{
-    FeeRateUpdatedEvent, InitializedEvent, LiquidityEvent, LiquidityPosition, PoolDataKey,
-    PoolInfo, SwapEvent,
+    AdminEvent, FeeRateUpdatedEvent, InitializedEvent, LiquidityEvent, LiquidityPosition,
+    PauseEvent, PoolDataKey, PoolInfo, SwapEvent,
 };
 
 #[cfg(test)]
@@ -90,10 +91,7 @@ impl AMMPool {
         if !has_pool_info(&env) {
             return Err(ContractError::NotInitialized);
         }
-        let current_admin = read_admin(&env)?;
-        if admin != current_admin {
-            return Err(ContractError::NotAuthorized);
-        }
+        require_admin(&env, &admin)?;
         if fee_rate > MAX_FEE_BPS {
             return Err(ContractError::InvalidFeeRate);
         }
@@ -104,6 +102,58 @@ impl AMMPool {
 
         events::emit_fee_rate_updated(&env, admin, old_fee_rate, fee_rate);
         Ok(())
+    }
+
+    /// Proposes a two-step administrator transfer.
+    ///
+    /// The proposed address must call [`Self::accept_admin`] to complete it.
+    pub fn propose_admin(
+        env: Env,
+        admin: Address,
+        new_admin: Address,
+    ) -> Result<(), ContractError> {
+        admin.require_auth();
+        if !has_pool_info(&env) {
+            return Err(ContractError::NotInitialized);
+        }
+        require_admin(&env, &admin)?;
+        write_pending_admin(&env, &new_admin);
+        extend_instance_ttl(&env);
+        events::emit_admin_event(&env, admin, new_admin, true);
+        Ok(())
+    }
+
+    /// Accepts the pending administrator transfer.
+    pub fn accept_admin(env: Env, new_admin: Address) -> Result<(), ContractError> {
+        new_admin.require_auth();
+        if !has_pool_info(&env) {
+            return Err(ContractError::NotInitialized);
+        }
+        let pending_admin = read_pending_admin(&env)?;
+        if pending_admin != new_admin {
+            return Err(ContractError::NotAuthorized);
+        }
+
+        write_admin(&env, &new_admin);
+        env.storage().instance().remove(&PoolDataKey::PendingAdmin);
+        extend_instance_ttl(&env);
+        events::emit_admin_event(&env, new_admin.clone(), new_admin, false);
+        Ok(())
+    }
+
+    /// Pauses swaps and liquidity additions. Withdrawals remain available.
+    pub fn pause(env: Env, admin: Address) -> Result<(), ContractError> {
+        set_paused(env, admin, true)
+    }
+
+    /// Resumes swaps and liquidity additions.
+    pub fn unpause(env: Env, admin: Address) -> Result<(), ContractError> {
+        set_paused(env, admin, false)
+    }
+
+    /// Returns whether swaps and liquidity additions are paused.
+    pub fn get_paused(env: Env) -> bool {
+        is_paused(&env)
     }
 
     /// Returns the configured swap fee rate in basis points (defaults to `30`).
@@ -128,10 +178,13 @@ impl AMMPool {
     /// those matched amounts.
     ///
     /// # Errors
-    /// - [`ContractError::InvalidAmount`] if `amount_a <= 0` or `amount_b <= 0`.
+    /// - [`ContractError::InvalidAmount`] if either requested amount is non-positive or a minimum is negative.
     /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::Paused`] if liquidity additions are paused.
+    /// - [`ContractError::DeadlineExpired`] if the ledger sequence exceeds `deadline`.
     /// - [`ContractError::InvalidReserve`] if reserve invariants are violated.
     /// - [`ContractError::InvalidPoolRatio`] if matched amounts round down to zero.
+    /// - [`ContractError::SlippageExceeded`] if a matched deposit is below either minimum.
     /// - [`ContractError::InsufficientLiquidity`] if minted LP shares are `<= 0`.
     /// - [`ContractError::ArithmeticOverflow`] on checked integer overflow.
     /// - [`ContractError::Reentrancy`] if reentered during token transfer.
@@ -140,15 +193,27 @@ impl AMMPool {
         provider: Address,
         amount_a: i128,
         amount_b: i128,
+        amount_a_min: i128,
+        amount_b_min: i128,
+        deadline: u32,
     ) -> Result<i128, ContractError> {
         provider.require_auth();
         validate_positive_amount(amount_a)?;
         validate_positive_amount(amount_b)?;
+        validate_minimum_amount(amount_a_min)?;
+        validate_minimum_amount(amount_b_min)?;
+        check_deadline(&env, deadline)?;
+        if is_paused(&env) {
+            return Err(ContractError::Paused);
+        }
         enter_non_reentrant(&env)?;
 
         let result = (|| {
             let mut pool_info = read_pool_info(&env)?;
             let quote = quote_deposit(&pool_info, amount_a, amount_b)?;
+            if quote.used_a < amount_a_min || quote.used_b < amount_b_min {
+                return Err(ContractError::SlippageExceeded);
+            }
 
             let deposit_sum = checked_add(quote.used_a, quote.used_b)?;
             pool_info.reserve_a = checked_add(pool_info.reserve_a, quote.used_a)?;
@@ -193,8 +258,10 @@ impl AMMPool {
     /// Burns `lp_token_amount` shares from `provider` and returns proportional token amounts.
     ///
     /// # Errors
-    /// - [`ContractError::InvalidAmount`] if `lp_token_amount <= 0`.
+    /// - [`ContractError::InvalidAmount`] if `lp_token_amount <= 0` or a minimum is negative.
     /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::DeadlineExpired`] if the ledger sequence exceeds `deadline`.
+    /// - [`ContractError::SlippageExceeded`] if either payout is below its minimum.
     /// - [`ContractError::NoLiquidityPosition`] if `provider` holds no position.
     /// - [`ContractError::InsufficientLpBalance`] if `provider` has fewer shares than requested.
     /// - [`ContractError::AmountOutTooSmall`] if either withdrawn token amount rounds to zero.
@@ -205,9 +272,15 @@ impl AMMPool {
         env: Env,
         provider: Address,
         lp_token_amount: i128,
+        amount_a_min: i128,
+        amount_b_min: i128,
+        deadline: u32,
     ) -> Result<(i128, i128), ContractError> {
         provider.require_auth();
         validate_positive_amount(lp_token_amount)?;
+        validate_minimum_amount(amount_a_min)?;
+        validate_minimum_amount(amount_b_min)?;
+        check_deadline(&env, deadline)?;
         enter_non_reentrant(&env)?;
 
         let result = (|| {
@@ -225,6 +298,9 @@ impl AMMPool {
                 prev_supply,
                 lp_token_amount,
             )?;
+            if amount_a < amount_a_min || amount_b < amount_b_min {
+                return Err(ContractError::SlippageExceeded);
+            }
 
             let burned_pool_basis = checked_div(
                 checked_mul(pool_info.total_liquidity, lp_token_amount)?,
@@ -273,6 +349,8 @@ impl AMMPool {
     /// # Errors
     /// - [`ContractError::InvalidAmount`] if `amount_in <= 0` or `amount_out_min < 0`.
     /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::Paused`] if swaps are paused.
+    /// - [`ContractError::DeadlineExpired`] if the ledger sequence exceeds `deadline`.
     /// - [`ContractError::InvalidToken`] if `token_in` is neither `token_a` nor `token_b`.
     /// - [`ContractError::InvalidReserve`] if either reserve is non-positive.
     /// - [`ContractError::InvalidOutput`] if the computed output rounds down to zero.
@@ -285,11 +363,16 @@ impl AMMPool {
         token_in: Address,
         amount_in: i128,
         amount_out_min: i128,
+        deadline: u32,
     ) -> Result<i128, ContractError> {
         trader.require_auth();
         validate_positive_amount(amount_in)?;
         if amount_out_min < 0 {
             return Err(ContractError::InvalidAmount);
+        }
+        check_deadline(&env, deadline)?;
+        if is_paused(&env) {
+            return Err(ContractError::Paused);
         }
         enter_non_reentrant(&env)?;
 
@@ -354,4 +437,37 @@ impl AMMPool {
     pub fn get_liquidity_position(env: Env, provider: Address) -> LiquidityPosition {
         read_position_or_default(&env, &provider)
     }
+}
+
+fn require_admin(env: &Env, admin: &Address) -> Result<(), ContractError> {
+    if read_admin(env)? != *admin {
+        return Err(ContractError::NotAuthorized);
+    }
+    Ok(())
+}
+
+fn set_paused(env: Env, admin: Address, paused: bool) -> Result<(), ContractError> {
+    admin.require_auth();
+    if !has_pool_info(&env) {
+        return Err(ContractError::NotInitialized);
+    }
+    require_admin(&env, &admin)?;
+    write_paused(&env, paused);
+    extend_instance_ttl(&env);
+    events::emit_pause_event(&env, admin, paused);
+    Ok(())
+}
+
+fn validate_minimum_amount(amount: i128) -> Result<(), ContractError> {
+    if amount < 0 {
+        return Err(ContractError::InvalidAmount);
+    }
+    Ok(())
+}
+
+fn check_deadline(env: &Env, deadline: u32) -> Result<(), ContractError> {
+    if env.ledger().sequence() > deadline {
+        return Err(ContractError::DeadlineExpired);
+    }
+    Ok(())
 }

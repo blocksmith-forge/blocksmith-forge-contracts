@@ -2,7 +2,9 @@
 
 use soroban_sdk::{symbol_short, Address, Env};
 
-use crate::types::{FeeRateUpdatedEvent, InitializedEvent, LiquidityEvent, SwapEvent};
+use crate::types::{
+    AdminEvent, FeeRateUpdatedEvent, InitializedEvent, LiquidityEvent, PauseEvent, SwapEvent,
+};
 
 /// Emits an `init` event when a pool is initialized.
 pub fn emit_initialized(
@@ -31,6 +33,30 @@ pub fn emit_fee_rate_updated(env: &Env, admin: Address, old_fee_rate: u32, new_f
     };
     env.events()
         .publish((symbol_short!("fee_upd"), admin), event);
+}
+
+/// Emits an administrator transfer proposal or acceptance event.
+pub fn emit_admin_event(env: &Env, admin: Address, new_admin: Address, proposed: bool) {
+    let event = AdminEvent {
+        admin: admin.clone(),
+        new_admin: new_admin.clone(),
+        proposed,
+    };
+    let topic = if proposed {
+        symbol_short!("adm_prop")
+    } else {
+        symbol_short!("adm_acc")
+    };
+    env.events().publish((topic, admin, new_admin), event);
+}
+
+/// Emits a pool pause-state event.
+pub fn emit_pause_event(env: &Env, admin: Address, paused: bool) {
+    let event = PauseEvent {
+        admin: admin.clone(),
+        paused,
+    };
+    env.events().publish((symbol_short!("pause"), admin), event);
 }
 
 /// Emits a `liq_add` or `liq_rem` event for liquidity changes.
