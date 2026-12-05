@@ -19,6 +19,10 @@ Thank you for contributing! Please follow these guidelines to keep the contracts
    ```
    (Or run `just check` / `make check`.)
 
+## Repository protection recommendations
+
+Configure branch protection (or a ruleset) for `main` to require the complete CI workflow to pass and at least one approving review before merge. Require branches to be up to date if that matches the repository's merge policy. These are recommendations; repository settings have not been inspected or changed here.
+
 ## Commit Style
 
 We use [Conventional Commits](https://www.conventionalcommits.org/):

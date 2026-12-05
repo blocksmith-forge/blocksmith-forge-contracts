@@ -1,38 +1,34 @@
-# Security Policy & Threat Model
+# Security Policy and Threat Model
 
-## 1. Security Status
+## Status and scope
 
-This codebase has undergone an internal code audit ([AUDIT.md](AUDIT.md)) and automated unit, integration, and property testing. It has **not** yet undergone an independent external third-party security audit. Do not deploy to Mainnet with real value without an external review.
+This repository contains an internal review, not an independent security audit. No external review or Testnet deployment is claimed. Do not treat this implementation as production-ready for real-value use without an independent review and deployment-specific verification.
 
-## 2. Threat Model & Mitigations
+## Threat model
 
-| Threat | Mitigation in `amm_pool` |
-| --- | --- |
-| **Unauthorized pool initialization / fee manipulation** | `initialize` calls `admin.require_auth()` once; `set_fee_rate` requires `admin.require_auth()`, matches stored `Admin`, and caps fees at `MAX_FEE_BPS` (`1_000` bps / 10%). |
-| **Reentrancy via custom SEP-41 tokens** | Strict Checks-Effects-Interactions (CEI) updates storage before `TokenClient::transfer`, combined with a `Temporary` storage `ReentrancyLock` and Soroban host re-entry protection. |
-| **Integer overflow / underflow / division by zero** | All arithmetic uses `checked_add`, `checked_sub`, `checked_mul`, `checked_div` returning typed `ContractError::ArithmeticOverflow` / `DivisionByZero`. |
-| **First-depositor LP share inflation attack** | `MINIMUM_LIQUIDITY` (`1_000`) shares are permanently locked in `lp_token_supply` on the first deposit. |
-| **Withdrawal lock after price shifts** | `remove_liquidity` reduces tracked nominal basis (`total_liquidity`, `position.amount`) proportionally rather than subtracting raw withdrawn token sums. |
-| **Instance storage exhaustion DoS** | Per-provider `LiquidityPosition` records are stored in `Persistent` storage (pruned at zero balance), keeping `Instance` storage bounded. |
-| **Sandwich / price-slippage execution** | `swap_exact_tokens_for_tokens` enforces `amount_out >= amount_out_min`. |
-| **Soroban state expiration** | State-mutating operations extend instance TTL (`172_800` -> `3_888_000` ledgers) and active provider persistent TTLs. |
+| Asset | Threat | Mitigation | Test coverage |
+| --- | --- | --- | --- |
+| Pooled token A and B | Unauthorized transfers, reserve drain, or invalid token direction | Authenticated trader/provider arguments, checked reserves, only the configured token pair is accepted, and state updates precede token calls | `test_swap_failures_and_slippage`, `test_full_user_flow_lifecycle_and_token_conservation` |
+| LP claims and pooled reserves | First-depositor share inflation or over-minting | Permanently locked minimum supply; subsequent shares round down; reserve-matched required token rounds up | `test_add_liquidity_initial_and_subsequent_optimal_matching`, `test_math_unit_edge_cases` |
+| User swap/deposit/withdraw intent | Stale execution or unexpectedly poor amounts | Ledger deadlines on all value-moving entrypoints and per-operation minimum amounts | `test_liquidity_minimums_and_deadlines`, `test_swap_failures_and_slippage` |
+| Pool accounting | Arithmetic overflow, underflow, or zero reserve | Checked `i128` operations, positive input validation, and output bounds | `test_math_unit_edge_cases`, `test_property_fuzz_invariants_across_random_operations` |
+| Pool accounting during token calls | Reentrant token callback | Temporary reentrancy guard and checks-effects-interactions ordering | `test_reentrancy_guard_blocks_callback` |
+| Administrative controls | Unauthorized fee, pause, or admin-transfer changes | Auth on each administrative entrypoint, admin identity checks, capped fee, two-step transfer | `test_set_fee_rate_success_bounds_and_permissions`, `test_two_step_admin_transfer_and_authentication`, `test_pause_blocks_adds_and_swaps_but_allows_withdrawals` |
+| LP position records | Storage growth or expired active positions | Per-provider persistent entries, active-position TTL extension, and pruning at zero balance | `test_storage_placement_and_ttl_extension` |
 
-## 3. Known Limitations & Trust Assumptions
+These are source-level test mappings, not claims that an external security reviewer has validated the mitigations.
 
-1. **Single-Step Immutable Admin**: The `admin` set during `initialize` cannot be rotated or renounced. Key compromise or loss permanently affects `set_fee_rate`.
-2. **Fee-on-Transfer / Rebasing Tokens Unsupported**: The pool assumes `TokenClient::transfer(from, to, amount)` delivers exactly `amount` without transfer taxes or rebasing. Fee-on-transfer tokens will cause reserve accounting to diverge from actual balances.
-3. **No Slippage Minimums on `add_liquidity`**: `add_liquidity(provider, amount_a, amount_b)` preserves the current pool ratio up to `(amount_a, amount_b)` without separate `amount_a_min` / `amount_b_min` parameters; callers must rely on transaction simulation / authorization bounds or off-chain slippage checks if pool prices move rapidly before execution.
-4. **No Native LP Token Contract**: LP shares are tracked in contract `Persistent` storage under `LiquidityProvider(Address)` and are non-transferable.
-5. **No Duplicate-Pair Registry**: Deploying multiple pools for the same `(token_a, token_b)` or `(token_b, token_a)` pair is not prevented at the single-pool level (requires a factory contract).
-6. **MEV / Sandwich Risk**: Configurable swap fees do not prevent front-running or sandwich attacks; traders must supply tight `amount_out_min` bounds.
+## Known limitations and trust assumptions
 
-## 4. Responsible Disclosure
+- Fee-on-transfer, rebasing, and non-standard token contracts are unsupported; reserve accounting assumes exact token transfers.
+- LP shares are internal and non-transferable. There is no factory or duplicate-pair registry.
+- The administrator controls fees (within the 10% cap), pause state, and future admin proposal. The pause blocks swaps and additions; withdrawals remain enabled.
+- The contract has no in-contract Wasm upgrade entrypoint. The source does not establish who controls any deployment-level upgrade authority; verify this for an actual deployment (`TODO`).
+- No independent security audit, production deployment, CI coverage result, or deployed address is claimed (`TODO` where applicable). Local native coverage is recorded in `REVIEW_CHECKLIST.md` and is not CI coverage.
+- The pinned Soroban SDK's native `testutils` graph includes `crypto-bigint 0.5.5` (RUSTSEC-2026-0387) and `curve25519-dalek 4.1.3` (RUSTSEC-2026-0620). `cargo tree --target wasm32-unknown-unknown -e normal -i <crate>` confirms neither is in the contract Wasm dependency graph. CI scopes audit to Wasm; it ignores only RUSTSEC-2026-0387 because `cargo-audit` reads the whole lockfile, including test-only dependencies. Reassess this exception when updating the SDK or test support; this is not a claim that the native dependency graph is vulnerability-free.
+- The scoped dependency scan also reports unmaintained-crate warnings for `adler 1.0.2`, `chrono 0.4.45`, and `paste 1.0.15`; the advisory feed reports no fixed upgrades for these versions.
+- Soroban protocol behavior, token issuer controls, and off-chain transaction construction remain external trust assumptions.
 
-If you discover a security vulnerability, **do not open a public GitHub issue**.
+## Responsible disclosure
 
-Please report vulnerabilities privately to the maintainers:
-
-- **Email**: `aesdecodes@blocksmith-forge.com`
-- **Include**: Affected contract/function, reproduction steps or PoC test, impact assessment, and any suggested remediation.
-
-We aim to acknowledge receipt within **48 hours** and provide an initial assessment within **5 business days**.
+Please report vulnerabilities privately to `aesdecodes@blocksmith-forge.com` rather than opening a public issue. Include the affected entrypoint, impact, and a minimal reproduction where possible. Do not include private keys or other secrets in a report.

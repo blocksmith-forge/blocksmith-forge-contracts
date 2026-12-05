@@ -1,5 +1,3 @@
-set dotenv-load := true
-
 wasm_target := "wasm32-unknown-unknown"
 
 # Run all local CI checks
@@ -37,6 +35,6 @@ audit:
 deploy-testnet:
     ./scripts/deploy-testnet.sh
 
-# Run example liquidity and swap calls against Testnet
+# Run repeat-safe example liquidity, swap, and removal calls against Testnet
 interact-testnet:
     ./scripts/interact-testnet.sh
