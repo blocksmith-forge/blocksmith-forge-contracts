@@ -10,4 +10,4 @@ repository = "https://github.com/blocksmith-forge/blocksmith-forge-Contracts"
 authors = ["Aesdecodes <aesdecodes@blocksmith-forge.com>"]
 
 [workspace.dependencies]
-soroban-sdk = "=21.7.7"
+soroban-sdk = "=30.0.0"
