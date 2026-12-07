@@ -23,6 +23,10 @@ Thank you for contributing! Please follow these guidelines to keep the contracts
 
 Configure branch protection (or a ruleset) for `main` to require the complete CI workflow to pass and at least one approving review before merge. Require branches to be up to date if that matches the repository's merge policy. These are recommendations; repository settings have not been inspected or changed here.
 
+The GitHub Actions workflows also include nightly CI, CodeQL scanning,
+release-please, stale-issue handling, and PR labeling. Confirm the required
+checks and workflow permissions in repository settings before enabling merges.
+
 ## Commit Style
 
 We use [Conventional Commits](https://www.conventionalcommits.org/):

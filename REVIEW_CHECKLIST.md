@@ -43,4 +43,17 @@ Suggested repository topics: `soroban`, `stellar`, `amm`, `defi`, `rust`.
 - [ ] Configure branch protection to require CI and one review; repository settings are outside this checkout.
 - [x] Scan repository files and available Git history for Stellar secret/key patterns and non-template `.env` files; no matches found.
 
+## Grant-review follow-up
+
+- [ ] Run `scripts/demo-testnet.sh` with a funded test account and supported tokens.
+- [ ] Replace TODO values in `deployments.json` only with verified deployment output.
+- [ ] Record the demo transaction hashes and transcript after the Testnet run.
+- [ ] Review and post the drafts under `issues/`; they are not published GitHub issues.
+- [ ] Create the planned Projects board using `issues/PROJECT_BOARD.md`.
+- [ ] Enable required branch protection and verify the CI check names after workflows run.
+- [ ] Set the suggested repository topics: `soroban`, `stellar`, `amm`, `defi`, `rust`.
+- [ ] Enable GitHub Pages with GitHub Actions as the deployment source.
+- [ ] Merge the readiness changes to `main` before publishing a `v0.1.0` release.
+- [ ] Verify owner/team, release, and security workflow behavior in GitHub settings.
+
 The local native coverage and CPU-budget measurements are not CI coverage, Wasm instruction counts, deployment data, or external audit results.

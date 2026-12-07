@@ -3,6 +3,10 @@ wasm_target := "wasm32-unknown-unknown"
 # Run all local CI checks
 check: fmt lint test build
 
+# Exercise the full pool lifecycle locally without submitting network transactions.
+demo:
+    cargo test -p amm_pool --test integration test_full_user_flow_lifecycle_and_token_conservation --locked -- --nocapture
+
 # Compile release Soroban Wasm artifact
 build:
     cargo build --target {{wasm_target}} --release --locked
@@ -38,3 +42,7 @@ deploy-testnet:
 # Run repeat-safe example liquidity, swap, and removal calls against Testnet
 interact-testnet:
     ./scripts/interact-testnet.sh
+
+# Deploy and initialize a pool, then add, swap, and remove liquidity on Testnet.
+demo-testnet:
+    ./scripts/demo-testnet.sh
