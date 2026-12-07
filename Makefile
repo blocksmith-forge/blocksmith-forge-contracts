@@ -1,4 +1,4 @@
-.PHONY: build test fmt lint coverage audit check clean deploy-testnet interact-testnet
+.PHONY: build test fmt lint coverage audit check clean demo deploy-testnet interact-testnet
 
 WASM_TARGET := wasm32-unknown-unknown
 
@@ -24,6 +24,10 @@ audit:
 	cargo audit
 
 check: fmt lint test build
+
+# Exercise create-pool, add, swap, remove, and token-conservation behavior locally.
+demo:
+	cargo test -p amm_pool --test integration test_full_user_flow_lifecycle_and_token_conservation --locked -- --nocapture
 
 clean:
 	cargo clean

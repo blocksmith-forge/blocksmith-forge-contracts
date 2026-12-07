@@ -1,0 +1,9 @@
+{
+  "release-type": "rust",
+  "packages": {
+    ".": {
+      "package-name": "amm_pool",
+      "release-as": "0.1.0"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main, activity-readiness]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "31 4 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  analyze:
+    name: Analyze Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: rust
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: github/codeql-action/analyze@v3

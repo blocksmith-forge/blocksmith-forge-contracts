@@ -1,0 +1,14 @@
+{
+  "network": "testnet",
+  "contract": {
+    "address": "TODO",
+    "transaction_hash": "TODO"
+  },
+  "tokens": {
+    "token_a": "TODO",
+    "token_b": "TODO"
+  },
+  "deployer": "TODO",
+  "deployed_at": "TODO",
+  "notes": "Populate only after a successful, independently verified deployment."
+}

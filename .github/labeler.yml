@@ -1,0 +1,17 @@
+"contracts":
+  - changed-files:
+      - any-glob-to-any-file: "contracts/**"
+"docs":
+  - changed-files:
+      - any-glob-to-any-file: "*.md"
+      - any-glob-to-any-file: "docs/**"
+"ci":
+  - changed-files:
+      - any-glob-to-any-file: ".github/**"
+      - any-glob-to-any-file: "Makefile"
+      - any-glob-to-any-file: "justfile"
+"security":
+  - changed-files:
+      - any-glob-to-any-file: "SECURITY.md"
+      - any-glob-to-any-file: "deny.toml"
+      - any-glob-to-any-file: "scripts/**"

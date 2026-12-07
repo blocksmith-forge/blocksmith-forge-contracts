@@ -3,6 +3,7 @@
 **Constant-product Automated Market Maker (`x * y = k`) smart contract suite built for Stellar Soroban.**
 
 [![CI](https://github.com/blocksmith-forge/blocksmith-forge-contracts/actions/workflows/ci.yml/badge.svg)](https://github.com/blocksmith-forge/blocksmith-forge-contracts/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/blocksmith-forge/blocksmith-forge-contracts?include_prereleases)](https://github.com/blocksmith-forge/blocksmith-forge-contracts/releases)
 ![Coverage](https://img.shields.io/badge/coverage-TODO%20(CI%20cargo--llvm--cov)-lightgrey)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -40,7 +41,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for module layout, mathematical invariant
 
 ## Quick Start
 
-Clone, test, build, configure, and deploy in five commands:
+Clone, test, build, configure, and deploy:
 
 ```bash
 git clone https://github.com/blocksmith-forge/blocksmith-forge-contracts.git && cd blocksmith-forge-contracts
@@ -51,6 +52,11 @@ export STELLAR_ACCOUNT=deployer TOKEN_A_ADDRESS=TODO_TOKEN_A TOKEN_B_ADDRESS=TOD
 ```
 
 Configure the `deployer` alias with `stellar keys` before deploying. Scripts read configuration from exported environment variables; they do not source `.env` files or print key material. Convenience targets are also available via `just check` or `make check`.
+
+For the complete local create/add/swap/remove lifecycle without network
+transactions, run `make demo` (or `just demo`). For a Testnet deployment and
+interaction, configure the required account/token/deadline values and use
+`make deploy-testnet` followed by `make interact-testnet`, or `just demo-testnet`.
 
 ## Usage Examples
 
@@ -100,7 +106,8 @@ stellar contract invoke --id "$POOL_CONTRACT_ID" --source deployer --network tes
 ./scripts/interact-testnet.sh
 ```
 
-See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) for exact arguments and [scripts/interact-testnet.sh](scripts/interact-testnet.sh) for the CLI sequence. Use a near-term ledger deadline; the `TODO` values must be supplied by the deployer. Contract IDs and transaction hashes remain `TODO` until deployment.
+See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) for exact arguments and [scripts/interact-testnet.sh](scripts/interact-testnet.sh) for the CLI sequence. Use a near-term ledger deadline; the `TODO` values must be supplied by the deployer. Contract IDs and transaction hashes remain `TODO` until deployment. The
+canonical address record is [deployments.json](deployments.json).
 
 ## Deployed Testnet Contract Addresses
 
@@ -142,7 +149,21 @@ See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) for exact arguments and [scri
 - [Contributing Guide](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](CHANGELOG.md)
+- [Roadmap](ROADMAP.md)
+- [Support](SUPPORT.md)
+- [Documentation site source](docs/index.md) (enable GitHub Pages with GitHub Actions)
 
 ## License
 
 Licensed under the [MIT License](LICENSE).
+
+## Related repositories
+
+- [Backend API](https://github.com/blocksmith-forge/blocksmith-forge-Backend)
+- [Frontend](https://github.com/blocksmith-forge/blocksmith-forge-Frontend)
+
+## Support and funding
+
+See [SUPPORT.md](SUPPORT.md) for help and contribution guidance. The project
+does not currently list a verified funding program or sponsor account (`TODO`);
+contributions are welcome through reviewed issues and pull requests.
