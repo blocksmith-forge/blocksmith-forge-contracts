@@ -909,3 +909,68 @@ fn test_math_unit_edge_cases() {
             .unwrap_or(ContractError::InvalidAmount))
     );
 }
+
+#[test]
+fn test_integer_sqrt_boundary_and_property_tests() {
+    // Boundary: non-positive inputs return 0.
+    assert_eq!(integer_sqrt(i128::MIN), 0);
+    assert_eq!(integer_sqrt(-1), 0);
+    assert_eq!(integer_sqrt(0), 0);
+
+    // Boundary: small perfect squares.
+    assert_eq!(integer_sqrt(1), 1);
+    assert_eq!(integer_sqrt(4), 2);
+    assert_eq!(integer_sqrt(9), 3);
+    assert_eq!(integer_sqrt(16), 4);
+    assert_eq!(integer_sqrt(25), 5);
+    assert_eq!(integer_sqrt(100), 10);
+
+    // Boundary: values just below/above perfect squares floor correctly.
+    assert_eq!(integer_sqrt(15), 3);   // floor(sqrt(15)) = 3
+    assert_eq!(integer_sqrt(17), 4);   // floor(sqrt(17)) = 4
+    assert_eq!(integer_sqrt(24), 4);   // floor(sqrt(24)) = 4
+    assert_eq!(integer_sqrt(26), 5);   // floor(sqrt(26)) = 5
+    assert_eq!(integer_sqrt(99), 9);   // floor(sqrt(99)) = 9
+    assert_eq!(integer_sqrt(101), 10); // floor(sqrt(101)) = 10
+
+    // Boundary: i128::MAX floor sqrt. 2^63-1 < i128::MAX < 2^64, so floor sqrt
+    // lies between 2^31-1 and 2^32-1.
+    let max_sqrt = integer_sqrt(i128::MAX);
+    assert!(max_sqrt > 0);
+    assert!(max_sqrt <= i128::MAX / max_sqrt);
+    assert!((max_sqrt + 1) > i128::MAX / (max_sqrt + 1));
+
+    // Property: for all perfect squares n^2 (small range), integer_sqrt(n^2) == n.
+    for n in 1..=1000i128 {
+        assert_eq!(integer_sqrt(n * n), n, "integer_sqrt({}^2) should be {}", n, n);
+    }
+
+    // Property: for n in [1, 100000], floor(sqrt(n))^2 <= n < (floor(sqrt(n))+1)^2.
+    for n in 1..=100000i128 {
+        let s = integer_sqrt(n);
+        assert!(s * s <= n, "sqrt({})={}, square {} > n", n, s, s * s);
+        assert!(n < (s + 1) * (s + 1), "sqrt({})={}, next square {} <= n", n, s, (s + 1) * (s + 1));
+    }
+
+    // Property: monotonicity — if a <= b then integer_sqrt(a) <= integer_sqrt(b).
+    let mut prev = integer_sqrt(0);
+    for n in 1..=10000i128 {
+        let cur = integer_sqrt(n);
+        assert!(cur >= prev, "monotonicity violated: sqrt({})={} < sqrt({})={}", n - 1, prev, n, cur);
+        prev = cur;
+    }
+
+    // Property: integer_sqrt(n) <= n for all n >= 1.
+    for n in 1..=100000i128 {
+        assert!(integer_sqrt(n) <= n, "integer_sqrt({}) > {}", n, integer_sqrt(n));
+    }
+
+    // Property: consistency with i64 subrange.
+    for n in 0..=10_000_000i64 {
+        let expected = (n as f64).sqrt() as i128; // floor via truncation toward zero for positive
+        // f64 sqrt can be off by one at boundaries; verify with exact check.
+        let actual = integer_sqrt(n);
+        assert!(actual * actual <= n, "exact: sqrt({})={}, square {}", n, actual, actual * actual);
+        assert!(n < (actual + 1) * (actual + 1), "next: sqrt({})={}, next square {}", n, actual, (actual + 1) * (actual + 1));
+    }
+}
