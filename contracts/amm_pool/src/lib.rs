@@ -169,6 +169,17 @@ impl AMMPool {
         read_admin(&env)
     }
 
+    /// Returns the proposed administrator awaiting acceptance.
+    ///
+    /// A transfer is proposed with [`Self::propose_admin`] and completed by the
+    /// proposed address calling [`Self::accept_admin`], which clears the value.
+    ///
+    /// # Errors
+    /// - [`ContractError::PendingAdminNotSet`] if no administrator transfer is pending.
+    pub fn get_pending_admin(env: Env) -> Result<Address, ContractError> {
+        read_pending_admin(&env)
+    }
+
     /// Deposits tokens into the pool and mints LP shares to `provider`.
     ///
     /// On the initial deposit, both `amount_a` and `amount_b` are deposited and

@@ -304,8 +304,7 @@ fn test_architecture_worked_numeric_example() {
     assert_eq!(info2.lp_token_supply, 30_000);
 
     // Step 3: Swap 1_000 A -> B with 30 bps fee (rounds down from 3_739.451... to 3_739).
-    let amount_out =
-        pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
+    let amount_out = pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
     assert_eq!(amount_out, 3_739);
     assert_eq!(token_b.balance(&trader), 3_739);
     let info3 = pool.get_pool_info();

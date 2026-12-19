@@ -1,8 +1,8 @@
 use soroban_sdk::{
     contract, contractimpl,
-    testutils::{Address as _, Events, Ledger},
+    testutils::{Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Env, Symbol, TryFromVal,
+    Address, Env, IntoVal, Symbol, TryFromVal,
 };
 
 use crate::errors::ContractError;
@@ -262,6 +262,51 @@ fn test_two_step_admin_transfer_and_authentication() {
         ctx.pool.try_accept_admin(&next_admin),
         Err(Ok(ContractError::PendingAdminNotSet))
     );
+}
+
+#[test]
+fn test_get_pending_admin_none_proposed() {
+    let ctx = setup_initialized();
+    assert_eq!(
+        ctx.pool.try_get_pending_admin(),
+        Err(Ok(ContractError::PendingAdminNotSet))
+    );
+}
+
+#[test]
+fn test_get_pending_admin_after_proposal() {
+    let ctx = setup_initialized();
+    let next_admin = Address::generate(&ctx.env);
+
+    ctx.pool.propose_admin(&ctx.admin, &next_admin);
+    assert_eq!(ctx.pool.get_pending_admin(), next_admin);
+    assert_eq!(ctx.pool.get_admin(), ctx.admin);
+}
+
+#[test]
+fn test_get_pending_admin_cleared_after_accept() {
+    let ctx = setup_initialized();
+    let next_admin = Address::generate(&ctx.env);
+
+    ctx.pool.propose_admin(&ctx.admin, &next_admin);
+    ctx.pool.accept_admin(&next_admin);
+    assert_eq!(ctx.pool.get_admin(), next_admin);
+    assert_eq!(
+        ctx.pool.try_get_pending_admin(),
+        Err(Ok(ContractError::PendingAdminNotSet))
+    );
+}
+
+#[test]
+fn test_get_pending_admin_reflects_overwrite() {
+    let ctx = setup_initialized();
+    let first_candidate = Address::generate(&ctx.env);
+    let second_candidate = Address::generate(&ctx.env);
+
+    ctx.pool.propose_admin(&ctx.admin, &first_candidate);
+    ctx.pool.propose_admin(&ctx.admin, &second_candidate);
+    assert_eq!(ctx.pool.get_pending_admin(), second_candidate);
+    assert_eq!(ctx.pool.get_admin(), ctx.admin);
 }
 
 #[test]
@@ -1103,13 +1148,7 @@ fn test_wrong_signer_cannot_authorize_swap_exact_tokens_for_tokens() {
                 sub_invokes: &[],
             },
         }])
-        .try_swap_exact_tokens_for_tokens(
-            &trader,
-            &ctx.token_a_id,
-            &1_000,
-            &1,
-            &u32::MAX,
-        );
+        .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &1, &u32::MAX);
     assert!(res.is_err());
     assert_eq!(ctx.token_b.balance(&trader), 0);
 

@@ -78,8 +78,14 @@ fn run_populated_provider_scenario(provider_count: usize) -> Vec<(usize, String,
 
     let target_lp = target_lp.expect("at least one provider was seeded");
     let info_before = pool.get_pool_info();
-    assert_eq!(info_before.reserve_a, (provider_count as i128) * SEED_DEPOSIT);
-    assert_eq!(info_before.reserve_b, (provider_count as i128) * SEED_DEPOSIT);
+    assert_eq!(
+        info_before.reserve_a,
+        (provider_count as i128) * SEED_DEPOSIT
+    );
+    assert_eq!(
+        info_before.reserve_b,
+        (provider_count as i128) * SEED_DEPOSIT
+    );
     let target_pos_before = pool.get_liquidity_position(&target_lp);
     assert!(target_pos_before.lp_token_balance > 0);
 

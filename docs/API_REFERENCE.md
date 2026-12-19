@@ -20,7 +20,7 @@ All mutation methods require authorization from the supplied actor/admin address
 - `propose_admin(admin, new_admin)` — store a pending admin; current admin auth required.
 - `accept_admin(new_admin)` — accept the pending transfer; pending address auth required. The prior admin cannot accept it on the new address's behalf.
 - `pause(admin)` / `unpause(admin)` — admin-only. Pausing rejects swaps and deposits but does not prevent withdrawals.
-- `get_admin()`, `get_fee_rate()`, and `get_paused()` — query administrative state.
+- `get_admin()`, `get_pending_admin()`, `get_fee_rate()`, and `get_paused()` — query administrative state. `get_admin` returns `AdminNotSet` and `get_pending_admin` returns `PendingAdminNotSet` when the corresponding address is not stored.
 
 ### `add_liquidity`
 
