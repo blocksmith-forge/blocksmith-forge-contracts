@@ -53,6 +53,8 @@ export STELLAR_ACCOUNT=deployer TOKEN_A_ADDRESS=TODO_TOKEN_A TOKEN_B_ADDRESS=TOD
 
 Configure the `deployer` alias with `stellar keys` before deploying. Scripts read configuration from exported environment variables; they do not source `.env` files or print key material. Convenience targets are also available via `just check` or `make check`.
 
+`./scripts/deploy-testnet.sh` requires `TOKEN_A_ADDRESS`, `TOKEN_B_ADDRESS`, and `ADMIN_ADDRESS` before deploying a new contract and runs `initialize` immediately after deployment. Leaving a freshly deployed contract uninitialized lets anyone front-run `initialize` with attacker-controlled parameters; only set `ALLOW_UNINITIALIZED=true` for an intentional manual-initialization flow, and initialize before sharing the contract ID.
+
 For the complete local create/add/swap/remove lifecycle without network
 transactions, run `make demo` (or `just demo`). For a Testnet deployment and
 interaction, configure the required account/token/deadline values and use
