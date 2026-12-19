@@ -326,3 +326,80 @@ fn test_architecture_worked_numeric_example() {
     assert_eq!(token_a.balance(&pool_id), info4.reserve_a);
     assert_eq!(token_b.balance(&pool_id), info4.reserve_b);
 }
+
+#[test]
+fn test_direct_token_transfer_does_not_change_pool_accounting() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let issuer = Address::generate(&env);
+    let lp = Address::generate(&env);
+    let trader = Address::generate(&env);
+
+    let token_a_id = env
+        .register_stellar_asset_contract_v2(issuer.clone())
+        .address();
+    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
+    let token_a = TokenClient::new(&env, &token_a_id);
+    let token_b = TokenClient::new(&env, &token_b_id);
+    let sac_a = StellarAssetClient::new(&env, &token_a_id);
+    let sac_b = StellarAssetClient::new(&env, &token_b_id);
+
+    let pool_id = env.register_contract(None, AMMPool);
+    let pool = AMMPoolClient::new(&env, &pool_id);
+
+    sac_a.mint(&lp, &10_000);
+    sac_b.mint(&lp, &10_000);
+    sac_a.mint(&trader, &1_000);
+
+    pool.initialize(&token_a_id, &token_b_id, &admin);
+    let shares = pool.add_liquidity(&lp, &10_000, &10_000, &0, &0, &u32::MAX);
+
+    let info_before = pool.get_pool_info();
+    let lp_before = pool.get_liquidity_position(&lp);
+
+    // Direct transfer to the pool contract address bypasses AMM accounting.
+    sac_a.mint(&pool_id, &500);
+    assert_eq!(token_a.balance(&pool_id), info_before.reserve_a + 500);
+    assert_eq!(token_b.balance(&pool_id), info_before.reserve_b);
+
+    // Reserves and LP accounting remain unchanged by the direct transfer.
+    let info_after_transfer = pool.get_pool_info();
+    assert_eq!(info_after_transfer.reserve_a, 10_000);
+    assert_eq!(info_after_transfer.reserve_b, 10_000);
+    assert_eq!(
+        info_after_transfer.lp_token_supply,
+        info_before.lp_token_supply
+    );
+    assert_eq!(
+        pool.get_liquidity_position(&lp).lp_token_balance,
+        lp_before.lp_token_balance
+    );
+
+    // Swap quote/output is based on tracked reserves, not the inflated token balance.
+    let amount_out =
+        pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
+    assert_eq!(amount_out, 906);
+    let info_after_swap = pool.get_pool_info();
+    assert_eq!(info_after_swap.reserve_a, 11_000);
+    assert_eq!(info_after_swap.reserve_b, 9_094);
+    assert_eq!(info_after_swap.lp_token_supply, 10_000);
+    assert_eq!(token_a.balance(&pool_id), 11_500);
+    assert_eq!(token_b.balance(&pool_id), 9_094);
+
+    // LP withdrawal uses tracked reserves; directly transferred tokens stay stranded.
+    let (withdrawn_a, withdrawn_b) = pool.remove_liquidity(&lp, &shares, &0, &0, &u32::MAX);
+    let info_after_withdraw = pool.get_pool_info();
+    assert_eq!(withdrawn_a, 9_900);
+    assert_eq!(withdrawn_b, 8_184);
+    assert_eq!(info_after_withdraw.reserve_a, 1_100);
+    assert_eq!(info_after_withdraw.reserve_b, 910);
+    assert_eq!(info_after_withdraw.lp_token_supply, 1_000);
+    assert_eq!(token_a.balance(&pool_id), 1_600);
+    assert_eq!(token_b.balance(&pool_id), 910);
+    assert_eq!(
+        pool.get_liquidity_position(&lp).lp_token_balance,
+        0
+    );
+}

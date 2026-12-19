@@ -21,6 +21,7 @@ These are source-level test mappings, not claims that an external security revie
 ## Known limitations and trust assumptions
 
 - Fee-on-transfer, rebasing, and non-standard token contracts are unsupported; reserve accounting assumes exact token transfers.
+- Tokens sent directly to the pool contract address (instead of through `add_liquidity` or a swap) raise the pool's token balance but not `reserve_a`/`reserve_b`. Those tokens are credited to nobody, are not included in swap quotes or LP withdrawals, and cannot be recovered by the current code.
 - LP shares are internal and non-transferable. There is no factory or duplicate-pair registry.
 - The administrator controls fees (within the 10% cap), pause state, and future admin proposal. The pause blocks swaps and additions; withdrawals remain enabled.
 - The contract has no in-contract Wasm upgrade entrypoint. The source does not establish who controls any deployment-level upgrade authority; verify this for an actual deployment (`TODO`).
