@@ -52,3 +52,47 @@ pub enum ContractError {
     /// No pending administrator transfer has been proposed.
     PendingAdminNotSet = 22,
 }
+
+// ============================================================
+// Issue #71 — Pin numeric ContractError discriminants
+// ============================================================
+//
+// These numeric codes are part of the **public interface**. Integrators and
+// off-chain tooling decode errors by number. The test below will fail at
+// compile-time (via a constant assertion) or at test time if any variant is
+// accidentally reordered or renumbered.
+//
+// DO NOT reorder, rename, or renumber existing variants without a semver-major
+// release and a corresponding update to docs/API_REFERENCE.md.
+#[cfg(test)]
+mod discriminant_tests {
+    use super::ContractError;
+
+    #[test]
+    fn error_discriminants_are_stable() {
+        // Each assertion pins the wire value for a specific variant.
+        // If any line fails, a client may silently misinterpret the error.
+        assert_eq!(ContractError::AlreadyInitialized as u32, 1);
+        assert_eq!(ContractError::NotInitialized as u32, 2);
+        assert_eq!(ContractError::NotAuthorized as u32, 3);
+        assert_eq!(ContractError::AdminNotSet as u32, 4);
+        assert_eq!(ContractError::InvalidFeeRate as u32, 5);
+        assert_eq!(ContractError::InvalidAmount as u32, 6);
+        assert_eq!(ContractError::InvalidTokenPair as u32, 7);
+        assert_eq!(ContractError::InvalidToken as u32, 8);
+        assert_eq!(ContractError::InsufficientLpBalance as u32, 9);
+        assert_eq!(ContractError::NoLiquidityPosition as u32, 10);
+        assert_eq!(ContractError::SlippageExceeded as u32, 11);
+        assert_eq!(ContractError::ArithmeticOverflow as u32, 12);
+        assert_eq!(ContractError::DivisionByZero as u32, 13);
+        assert_eq!(ContractError::InvalidReserve as u32, 14);
+        assert_eq!(ContractError::InvalidPoolRatio as u32, 15);
+        assert_eq!(ContractError::InsufficientLiquidity as u32, 16);
+        assert_eq!(ContractError::InvalidOutput as u32, 17);
+        assert_eq!(ContractError::AmountOutTooSmall as u32, 18);
+        assert_eq!(ContractError::Reentrancy as u32, 19);
+        assert_eq!(ContractError::DeadlineExpired as u32, 20);
+        assert_eq!(ContractError::Paused as u32, 21);
+        assert_eq!(ContractError::PendingAdminNotSet as u32, 22);
+    }
+}

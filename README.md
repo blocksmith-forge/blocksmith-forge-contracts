@@ -109,6 +109,58 @@ stellar contract invoke --id "$POOL_CONTRACT_ID" --source deployer --network tes
 See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) for exact arguments and [scripts/interact-testnet.sh](scripts/interact-testnet.sh) for the CLI sequence. Use a near-term ledger deadline; the `TODO` values must be supplied by the deployer. Contract IDs and transaction hashes remain `TODO` until deployment. The
 canonical address record is [deployments.json](deployments.json).
 
+## Querying the current ledger sequence for deadlines
+
+> **Ledger sequence ≠ wall-clock time.** A `deadline` argument is a Soroban ledger sequence number, not a Unix timestamp. On Stellar Testnet a ledger closes roughly every 5–6 seconds, but that rate is not guaranteed. `check_deadline` in `lib.rs` treats equality as valid: a transaction is accepted when `ledger == deadline` and rejected only when `ledger > deadline`.
+
+The commands below are **read-only** (no transaction is submitted). They require `stellar-cli`; the output format and flag names were verified against **stellar-cli 21.x**. Parsing details (JSON field names, flag availability) are version-dependent — check `stellar --version` before scripting against them.
+
+```bash
+# Step 1 — read the current ledger sequence (read-only, no transaction submitted)
+# Requires stellar-cli 21.x. The --rpc-url value is the public Testnet RPC endpoint.
+stellar ledger current \
+  --network testnet \
+  --output json \
+  2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['sequence'])"
+```
+
+If `stellar ledger current` is not available in your installed version, use the network info call instead:
+
+```bash
+# Alternative (stellar-cli 20.x and earlier, or when 'ledger' subcommand is absent)
+stellar network info --network testnet --output json \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['ledger_sequence'])"
+```
+
+```bash
+# Step 2 — derive a near-term deadline (~10 minutes at ~5 s/ledger ≈ 120 ledgers)
+# Replace 1234567 with the sequence number printed above.
+CURRENT_LEDGER=1234567
+LEDGER_DEADLINE=$(( CURRENT_LEDGER + 120 ))
+echo "LEDGER_DEADLINE=$LEDGER_DEADLINE"
+export LEDGER_DEADLINE
+```
+
+```bash
+# Step 3 — use the deadline in a contract call (example: add_liquidity)
+stellar contract invoke \
+  --id "$POOL_CONTRACT_ID" \
+  --source deployer \
+  --network testnet \
+  -- \
+  add_liquidity \
+  --provider "$ADMIN_ADDRESS" \
+  --amount_a 100000 \
+  --amount_b 100000 \
+  --amount_a_min 99000 \
+  --amount_b_min 99000 \
+  --deadline "$LEDGER_DEADLINE"
+```
+
+> **Do not use `u32::MAX` (4294967295) as a deadline on a live network.** It disables the time-bound protection entirely. Always derive a near-term sequence number as shown above.
+
+`interact-testnet.sh` reads `LEDGER_DEADLINE` from the environment and validates that it is a plain decimal number; set it before running the script.
+
 ## Deployed Testnet Contract Addresses
 
 | Component | Network | Contract Address | Notes |
