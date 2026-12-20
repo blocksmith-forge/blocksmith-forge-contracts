@@ -17,5 +17,3 @@ Add `scripts/verify-deployment.sh` that reads `deployments.json`, queries the co
 - No transaction is ever submitted by the script.
 - Clear output for pass, fail and "not yet deployed".
 - Documented in the README.
-
-Related: #20, #37.

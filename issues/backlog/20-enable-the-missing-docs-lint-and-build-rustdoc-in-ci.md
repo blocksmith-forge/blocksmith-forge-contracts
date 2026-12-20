@@ -1,19 +1,21 @@
 ---
 id: b1-20
-title: "Enable the missing_docs lint and build rustdoc in CI"
+title: "Enable the missing_docs lint for the amm_pool crate"
 labels: ci, docs
 wave: 2
 difficulty: easy
 effort: 2 h
-hold: "rustdoc in CI shipped in #64. Rewrite as a missing_docs lint-only issue, then remove this line."
 ---
 
 ## Context
-Public items in `contracts/amm_pool/src/` have rustdoc comments, but nothing enforces it, and broken intra-doc links (for example `[`Self::accept_admin`]`) would not be caught.
+`CONTRIBUTING.md` requires rustdoc on all public entrypoints, types, fields and errors, but nothing enforces it. A new public item without docs would pass CI.
 
 ## Work
-Add `#![warn(missing_docs)]` (or `deny`) for the crate if it compiles cleanly, add any missing docs, and add a CI step running `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked`.
+1. Add `#![warn(missing_docs)]` to `contracts/amm_pool/src/lib.rs`. CI already runs clippy with `-D warnings`, so warnings fail the build.
+2. Run `cargo clippy --workspace --all-targets --locked -- -D warnings`, and add a doc comment for every item it reports (public fields, enum variants, constants, modules).
+3. Check that the contract-generated client items do not trigger the lint, and allow it narrowly with a comment if they do.
 
 ## Acceptance criteria
-- The doc build job passes with warnings denied.
-- Missing documentation on public items is fixed, with no behaviour changes.
+- Removing a doc comment from any public item fails clippy.
+- No blanket `allow(missing_docs)` is added.
+- `cargo test --workspace --locked` passes.

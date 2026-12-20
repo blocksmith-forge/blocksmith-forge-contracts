@@ -15,6 +15,4 @@ After every successful operation, assert that `reserve_a * reserve_b / lp_token_
 
 ## Acceptance criteria
 - The checks run on every step of the existing loop.
-- If a violation is found, add a failing test, document it and open a separate issue instead of fixing it here.
-
-Related: #85.
+- If a violation is found, fix the rounding in `math.rs` in the same PR, keep the regression test, and describe the finding in `CHANGELOG.md`.

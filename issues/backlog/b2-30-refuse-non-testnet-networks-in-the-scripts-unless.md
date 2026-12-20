@@ -16,5 +16,3 @@ Add a guard (preferably in a shared helper) that exits with an error when the ne
 ## Acceptance criteria
 - Default behaviour on Testnet is unchanged.
 - Setting `STELLAR_NETWORK=mainnet` without the override fails before any network call.
-
-Related: #36.

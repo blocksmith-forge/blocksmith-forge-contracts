@@ -16,6 +16,4 @@ Write a scenario test in which an attacker makes the smallest valid first deposi
 ## Acceptance criteria
 - Exact outcomes are asserted, with the arithmetic in comments.
 - `SECURITY.md` points to the new test.
-- If an attack succeeds, document it with a failing test and open a separate issue.
-
-Related: #77.
+- If an attack succeeds, fix it in the same PR (for example by tightening the minimum-liquidity or rounding rule), keep the scenario as the regression test and record it in `SECURITY.md`.

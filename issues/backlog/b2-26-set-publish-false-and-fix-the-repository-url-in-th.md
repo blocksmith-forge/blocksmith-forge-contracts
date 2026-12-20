@@ -15,5 +15,5 @@ The workspace `Cargo.toml` sets `repository = "https://github.com/blocksmith-for
 2. Add `publish = false` to `contracts/amm_pool/Cargo.toml`.
 3. Confirm `cargo build --locked` and `cargo test --workspace --locked` still pass and `Cargo.lock` is unchanged.
 
-## Out of scope
-`rust-version` (tracked in #32).
+## Also
+Add `rust-version = "1.100"` (matching `rust-toolchain.toml`) to the workspace package table and confirm the build still passes.

@@ -16,5 +16,3 @@ Create `scripts/lib.sh` with the shared helpers, `source` it from each script (w
 ## Acceptance criteria
 - Each helper is defined once.
 - `bash -n` passes for every script and the `--help` output of `deploy-testnet.sh` is unchanged.
-
-Related: #33.

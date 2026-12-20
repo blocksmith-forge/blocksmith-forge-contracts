@@ -20,5 +20,3 @@ The built Wasm carries no information about which repository or release it came 
 - Metadata appears in the release Wasm.
 - `cargo test --workspace --locked` and the Wasm build pass.
 - The Wasm size increase is reported in the PR.
-
-Related: #43.

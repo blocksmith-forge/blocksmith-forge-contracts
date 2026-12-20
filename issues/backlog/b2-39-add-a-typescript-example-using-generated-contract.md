@@ -16,5 +16,3 @@ Add `examples/typescript/` with a README and a script that, against Testnet, rea
 ## Acceptance criteria
 - Following the README on a clean machine runs the example.
 - No secrets in the repository; the example refuses to run on non-testnet networks.
-
-Related: #29, #68.

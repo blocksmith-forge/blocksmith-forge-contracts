@@ -18,5 +18,3 @@ The quote functions in `math.rs` are checked against hand-calculated values and 
 ## Acceptance criteria
 - Reference and contract results agree on every generated input.
 - Any disagreement is reported with a minimal reproducing input.
-
-Related: #26.

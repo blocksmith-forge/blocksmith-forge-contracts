@@ -19,5 +19,3 @@ Add these rows to the threat model and a short integrator guide in `docs/API_REF
 ## Acceptance criteria
 - Each scenario names the entrypoint, the protection and its limit.
 - Examples are numerically correct and checked against `quote_swap_output`.
-
-Related: #68.

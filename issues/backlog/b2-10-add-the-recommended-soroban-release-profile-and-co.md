@@ -20,5 +20,3 @@ The workspace `Cargo.toml` has no `[profile.release]` section. Soroban's recomme
 - `cargo build --target wasm32-unknown-unknown --release --locked` passes in CI.
 - Size before and after is reported.
 - If any setting is left out, the PR says why.
-
-Related: #43.

@@ -1,20 +1,21 @@
 ---
 id: b1-15
-title: "Add --help and a dry-run mode to deploy-testnet.sh"
+title: "Add --dry-run to the testnet scripts and --help to interact and demo"
 labels: enhancement, good first issue
-wave: 1
+wave: 2
 difficulty: easy
-effort: 2 h
-hold: "--help already shipped (#63, PR #80). Rewrite as a dry-run-only issue, then remove this line."
+effort: 2-3 h
 ---
 
 ## Context
-`scripts/deploy-testnet.sh` is configured only through environment variables and gives no usage text. A mistyped variable can lead to a real deployment.
+`scripts/deploy-testnet.sh` already prints usage with `--help`, but `interact-testnet.sh` and `demo-testnet.sh` do not, and none of the three can show what they would do without sending transactions. A mistyped variable can lead to a real deployment or swap.
 
 ## Work
-Add `-h/--help` printing the supported environment variables, and `--dry-run` printing the commands that would run (build, deploy, initialize) without executing network calls. Document both in the README quick start.
+1. Add `-h|--help` to `interact-testnet.sh` and `demo-testnet.sh`, in the same style as `deploy-testnet.sh`, listing every environment variable the script reads and its default.
+2. Add `--dry-run` to all three scripts. In dry-run mode the script validates its configuration, prints each `stellar` command it would run (with secrets masked), and exits 0 without any network call and without writing marker files or `deployments.json`.
+3. Mention both flags in the README scripts section.
 
 ## Acceptance criteria
-- `--help` lists every variable the script reads.
-- `--dry-run` makes no network call and creates no marker files.
-- Default behaviour with no flags is unchanged.
+- `--dry-run` with a valid configuration exits 0 offline and changes no files.
+- `--dry-run` with a missing required variable exits non-zero with a clear message.
+- `--help` works for all three scripts and runs `shellcheck` clean.

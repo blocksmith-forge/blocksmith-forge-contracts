@@ -11,8 +11,8 @@ wave: 3
 The threat-model table in `SECURITY.md` lists mitigations and tests, but the core accounting invariants are not written down in one place. Examples already asserted by `tests/integration.rs`: token balances equal reserves, `lp_token_supply` equals the sum of positions plus `MINIMUM_LIQUIDITY`, `k` does not decrease on swaps, and tokens are conserved across all actors.
 
 ## Work
-Create `INVARIANTS.md` listing each invariant, why it matters, and the test that enforces it. Include ones that need checking: supply never below `MINIMUM_LIQUIDITY` after initialization, reserves stay positive after the first deposit, fee rate never above `MAX_FEE_BPS`. Mark any invariant without a test as a gap and open a follow-up issue for it. Link the file from `SECURITY.md` and the README.
+Create `INVARIANTS.md` listing each invariant, why it matters, and the test that enforces it. Include ones that need checking: supply never below `MINIMUM_LIQUIDITY` after initialization, reserves stay positive after the first deposit, fee rate never above `MAX_FEE_BPS`. For any invariant without a test, add that test in the same PR. Link the file from `SECURITY.md` and the README.
 
 ## Acceptance criteria
 - Every listed test name exists.
-- Each gap has an issue link.
+- No invariant is listed without a test.

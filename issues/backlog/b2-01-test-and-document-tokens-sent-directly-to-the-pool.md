@@ -13,11 +13,9 @@ wave: 3
 ## Work
 1. Add a test that sends tokens directly to the pool and asserts that reserves, swap quotes, LP withdrawals and `lp_token_supply` are unchanged.
 2. State in `SECURITY.md` (known limitations) that directly transferred tokens are credited to nobody and cannot be recovered by the current code.
-3. Write a short design note (PR description or `ARCHITECTURE.md`) on whether an admin-only `skim`/`sync` entrypoint is wanted. Do not implement it here.
+3. Record the decision in `SECURITY.md`: the pool deliberately has no `skim`/`sync` entrypoint, so direct transfers are a permanent donation. State this as the intended design, with the reason (keeping reserve accounting exact and the admin surface minimal).
 
 ## Acceptance criteria
 - The test passes and asserts exact reserve and balance values.
 - `SECURITY.md` documents the behaviour.
 - No production code changes.
-
-Related: #13.

@@ -19,5 +19,3 @@ wave: 3
 ## Acceptance criteria
 - Either a change that keeps results identical and shows a measurable gain, or a short note in the PR explaining why the current code stays.
 - Existing `integer_sqrt` tests pass unchanged.
-
-Related: #39, #42.

@@ -18,5 +18,3 @@ wave: 3
 ## Acceptance criteria
 - `dependabot.yml` validates (GitHub's Dependabot tab shows no config error).
 - A short note in `CONTRIBUTING.md` explains how SDK upgrades are handled.
-
-Related: #28.

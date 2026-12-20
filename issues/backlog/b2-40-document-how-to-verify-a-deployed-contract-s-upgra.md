@@ -16,5 +16,3 @@ Write a short procedure (new doc or section) that shows how to check, for a depl
 ## Acceptance criteria
 - Every command was run and its output is included.
 - The `TODO` entries in `ARCHITECTURE.md`, `SECURITY.md` and `ROADMAP.md` link to the procedure.
-
-Related: #20, #43.

@@ -19,5 +19,3 @@ When a call has several problems, which `ContractError` comes back depends on ch
 - The documented order matches the code.
 - Each documented precedence rule has a test.
 - No production code changes.
-
-Related: #70.

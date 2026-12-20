@@ -18,5 +18,3 @@ wave: 3
 ## Acceptance criteria
 - The current file passes.
 - A file with some real values and some `TODO` values fails with a clear message.
-
-Related: #20.

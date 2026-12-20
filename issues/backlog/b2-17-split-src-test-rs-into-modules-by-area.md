@@ -17,5 +17,3 @@ Turn it into `src/test/mod.rs` (holding `TestContext` and shared helpers) plus s
 - The same number of tests run and pass before and after.
 - `cargo fmt` and clippy pass.
 - Documentation references to tests still resolve.
-
-Related: #70.

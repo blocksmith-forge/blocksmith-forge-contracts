@@ -1,21 +1,21 @@
 ---
 id: b1-19
-title: "Harden CI triggers and action pinning"
-labels: ci, security
+title: "Run CI once per change by restricting the push trigger to main"
+labels: ci
 wave: 2
 difficulty: easy
-effort: 2 h
-hold: "Action pinning overlaps #28. Rewrite as a CI-trigger-only issue (push on main), then remove this line."
+effort: 1 h
 ---
 
 ## Context
-`ci.yml` triggers on every `push` and also on `pull_request`, so a PR branch runs the whole pipeline twice. Third-party actions are referenced by version tag (for example `actions/checkout@v4`, `Swatinem/rust-cache@v2`) rather than by commit SHA.
+`.github/workflows/ci.yml` triggers on every `push` and also on `pull_request` to `main`, so a branch with an open PR runs the whole pipeline twice, wasting runner minutes and cluttering the checks list.
 
 ## Work
-1. Restrict the `push` trigger to `main` (PRs are covered by `pull_request`) in `ci.yml`.
-2. Pin each action to a full commit SHA with a trailing comment naming the version, across all files in `.github/workflows/`, and confirm Dependabot still updates them (`.github/dependabot.yml`).
+1. Change the `push` trigger to `branches: [main]`, keeping `pull_request` and the nightly `schedule`.
+2. Add a `concurrency` group keyed on the workflow and ref with `cancel-in-progress: true` for pull requests only, so superseded runs stop.
+3. Confirm the job names are unchanged so branch-protection required checks still match.
 
 ## Acceptance criteria
-- Pipeline runs once per PR update.
-- Every `uses:` line is pinned to a SHA.
-- All workflows still pass.
+- A push to a PR branch triggers one CI run, not two.
+- A push to `main` and the nightly run still trigger CI.
+- Job names are unchanged.

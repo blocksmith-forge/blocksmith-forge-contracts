@@ -16,5 +16,3 @@ Add a "Releases" section to `CONTRIBUTING.md` covering: how commit types map to 
 ## Acceptance criteria
 - A new maintainer can cut a release by following the section.
 - Statements match the workflow and config files.
-
-Related: #43.

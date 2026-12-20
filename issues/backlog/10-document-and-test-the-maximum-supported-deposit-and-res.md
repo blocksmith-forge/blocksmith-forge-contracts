@@ -1,22 +1,21 @@
 ---
 id: b1-10
-title: "Document and test the maximum supported deposit and reserve sizes"
-labels: docs, tests, help wanted
-wave: 1
+title: "Document the supported deposit and swap size limits with their derivation"
+labels: docs, help wanted
+wave: 2
 difficulty: medium
 effort: 3 h
-hold: "Overlaps #26 (quote tests near i128 limits). Keep only the documentation of supported sizes, then remove this line."
 ---
 
 ## Context
-The first deposit computes `checked_mul(amount_a, amount_b)` in `i128` (`math.rs`, `quote_deposit`). Products above roughly `1.7e38` return `ArithmeticOverflow`, so there is a practical cap on first-deposit sizes. Swap and withdrawal paths multiply by reserves and supply in the same way. The supported range is not documented, and the behaviour near the limit is not tested.
+The first deposit computes `checked_mul(amount_a, amount_b)` in `i128` (`math.rs`, `quote_deposit`), so products above about `1.7e38` return `ArithmeticOverflow`. Swap and withdrawal quotes multiply by reserves and supply the same way. The supported range is not written down anywhere, so integrators cannot tell which amounts are safe.
 
 ## Work
-1. Determine the largest `amount_a`/`amount_b` accepted on first deposit, and the largest swap input for a given reserve, with a short derivation.
-2. Add tests just below and just above the limits asserting success and `ArithmeticOverflow` respectively.
-3. Document the limits in `docs/API_REFERENCE.md` and the README "Known limitations", with the assumption on token decimals (7 on Stellar assets).
+1. Derive, with the arithmetic shown, the largest `amount_a * amount_b` accepted on first deposit, and the largest swap input for a given pair of reserves and fee.
+2. Add a "Supported sizes" section to `docs/API_REFERENCE.md` and a line in the README "Known limitations" with the limits and the decimals assumption (7 on Stellar assets), including what an integrator should do for pools with larger raw amounts.
+3. Add one unit test per limit that pins the documented boundary value (success at the boundary, `ArithmeticOverflow` one unit above), so the docs cannot drift from the code.
 
 ## Acceptance criteria
-- Limits are documented with their derivation.
-- Boundary tests exist for first deposit and swap.
-- A wider-multiplication (mul-div) redesign is explicitly out of scope; open a separate issue if you want to propose it.
+- Every documented limit has the derivation next to it and a test pinning it.
+- `cargo test --workspace --locked` passes.
+- No change to production code.
