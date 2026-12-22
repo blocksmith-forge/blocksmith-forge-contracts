@@ -1,4 +1,4 @@
-.PHONY: build test fmt lint coverage audit check clean demo deploy-testnet interact-testnet
+.PHONY: build test fmt lint coverage audit deny bench check clean demo deploy-testnet interact-testnet
 
 WASM_TARGET := wasm32-unknown-unknown
 
@@ -22,6 +22,12 @@ coverage:
 
 audit:
 	cargo audit --target-arch wasm32 --ignore RUSTSEC-2026-0387
+
+deny:
+	cargo deny --target $(WASM_TARGET) --exclude-dev check
+
+bench:
+	cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
 
 check: fmt lint test build
 

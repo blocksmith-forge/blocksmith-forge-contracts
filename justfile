@@ -35,6 +35,14 @@ coverage:
 audit:
     cargo audit --target-arch wasm32 --ignore RUSTSEC-2026-0387
 
+# Check dependency licenses, bans, and sources (requires cargo-deny)
+deny:
+    cargo deny --target {{wasm_target}} --exclude-dev check
+
+# Run the contract benchmarks
+bench:
+    cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
+
 # Deploy and optionally initialize on Stellar Testnet
 deploy-testnet:
     ./scripts/deploy-testnet.sh
