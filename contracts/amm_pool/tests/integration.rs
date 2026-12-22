@@ -75,6 +75,125 @@ fn test_full_user_flow_lifecycle_and_token_conservation() {
 }
 
 #[test]
+fn test_swap_fees_accrue_pro_rata_to_lp_shares_across_providers() {
+    // Exercise both the default fee and the maximum configurable fee.
+    for fee_rate in [30u32, 1_000u32] {
+        let ctx = common::setup();
+        let env = &ctx.env;
+        let token_a = ctx.token_a();
+        let token_b = ctx.token_b();
+        let pool = ctx.pool();
+        let pool_id = &ctx.pool_id;
+        let token_a_id = &ctx.token_a_id;
+        let token_b_id = &ctx.token_b_id;
+
+        let lp1 = Address::generate(env);
+        let lp2 = Address::generate(env);
+        let lp3 = Address::generate(env);
+        let trader = Address::generate(env);
+
+        // Deposits are 301_000:200_000:100_000. The first deposit mints
+        // 301_000 - 1_000 = 300_000 LP shares (with 1_000 permanently locked),
+        // and the proxy deposits mint exact 200_000 and 100_000 shares, giving
+        // a 3:2:1 split of the 600_000 non-locked shares.
+        ctx.mint(&lp1, 301_000, 301_000);
+        ctx.mint(&lp2, 200_000, 200_000);
+        ctx.mint(&lp3, 100_000, 100_000);
+        ctx.mint(&trader, 1_000_000, 1_000_000);
+
+        pool.initialize(token_a_id, token_b_id, &ctx.admin);
+        pool.set_fee_rate(&ctx.admin, &fee_rate);
+        assert_eq!(pool.get_fee_rate(), fee_rate);
+
+        let shares1 = pool.add_liquidity(&lp1, &301_000, &301_000, &0, &0, &u32::MAX);
+        let shares2 = pool.add_liquidity(&lp2, &200_000, &200_000, &0, &0, &u32::MAX);
+        let shares3 = pool.add_liquidity(&lp3, &100_000, &100_000, &0, &0, &u32::MAX);
+        assert_eq!((shares1, shares2, shares3), (300_000, 200_000, 100_000));
+        assert_eq!(shares1 / shares3, 3);
+        assert_eq!(shares2 / shares3, 2);
+        assert_eq!(
+            shares1 + shares2 + shares3 + 1_000,
+            pool.get_pool_info().lp_token_supply
+        );
+
+        // Alternating swaps in both directions leave the fee in the reserves.
+        let swaps: [(bool, i128); 6] = [
+            (true, 10_000),
+            (false, 15_000),
+            (true, 25_000),
+            (false, 20_000),
+            (true, 50_000),
+            (false, 30_000),
+        ];
+        for (a_to_b, amount_in) in swaps {
+            let token_in = if a_to_b { token_a_id } else { token_b_id };
+            let quoted = pool.get_swap_quote(token_in, &amount_in);
+            let amount_out =
+                pool.swap_exact_tokens_for_tokens(&trader, token_in, &amount_in, &0, &u32::MAX);
+            assert_eq!(amount_out, quoted);
+            assert!(amount_out > 0);
+        }
+
+        let pre_withdrawal = pool.get_pool_info();
+        let pre_supply = pre_withdrawal.lp_token_supply;
+        let pre_reserve_a = pre_withdrawal.reserve_a;
+        let pre_reserve_b = pre_withdrawal.reserve_b;
+
+        let providers = [
+            (&lp1, shares1),
+            (&lp2, shares2),
+            (&lp3, shares3),
+        ];
+        let mut total_paid_a = 0i128;
+        let mut total_paid_b = 0i128;
+
+        for (provider, shares) in providers {
+            let current = pool.get_pool_info();
+
+            // quote_withdrawal floors both outputs, so each payout equals
+            // floor(current_reserve * shares / current_supply). This is the
+            // provider's exact pro-rata entitlement minus less than one unit
+            // of rounding, hence within one unit of the ideal fraction.
+            let expected_a = current.reserve_a * shares / current.lp_token_supply;
+            let expected_b = current.reserve_b * shares / current.lp_token_supply;
+            let (paid_a, paid_b) =
+                pool.remove_liquidity(provider, &shares, &0, &0, &u32::MAX);
+            assert_eq!(paid_a, expected_a, "token A payout for fee {fee_rate}");
+            assert_eq!(paid_b, expected_b, "token B payout for fee {fee_rate}");
+
+            // Compare against the pre-withdrawal snapshot. Withdrawal floors
+            // leave at most one residual token unit from the two earlier exits
+            // in this ordering, so the last provider can receive at most one
+            // extra unit over floor(pre_reserve * shares / pre_supply). A
+            // tolerance of one unit per token therefore covers rounding drift.
+            let snapshot_a = pre_reserve_a * shares / pre_supply;
+            let snapshot_b = pre_reserve_b * shares / pre_supply;
+            assert!(
+                (paid_a - snapshot_a).abs() <= 1,
+                "token A payout drifted from pre-withdrawal pro-rata share for fee {fee_rate}"
+            );
+            assert!(
+                (paid_b - snapshot_b).abs() <= 1,
+                "token B payout drifted from pre-withdrawal pro-rata share for fee {fee_rate}"
+            );
+
+            assert_eq!(token_a.balance(provider), paid_a);
+            assert_eq!(token_b.balance(provider), paid_b);
+            total_paid_a += paid_a;
+            total_paid_b += paid_b;
+        }
+
+        // All non-locked shares are burned; only the 1_000 locked shares remain.
+        let final_info = pool.get_pool_info();
+        assert_eq!(final_info.lp_token_supply, 1_000);
+        assert_eq!(total_paid_a + final_info.reserve_a, pre_reserve_a);
+        assert_eq!(total_paid_b + final_info.reserve_b, pre_reserve_b);
+        assert_eq!(token_a.balance(pool_id), final_info.reserve_a);
+        assert_eq!(token_b.balance(pool_id), final_info.reserve_b);
+    }
+}
+
+#[test]
 fn test_add_then_remove_never_returns_more_than_deposited() {
     let ctx = common::setup();
     let env = &ctx.env;
