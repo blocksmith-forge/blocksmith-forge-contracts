@@ -43,6 +43,10 @@ deny:
 bench:
     cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
 
+# Remove build artifacts
+clean:
+    cargo clean
+
 # Deploy and optionally initialize on Stellar Testnet
 deploy-testnet:
     ./scripts/deploy-testnet.sh
