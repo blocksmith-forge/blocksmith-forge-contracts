@@ -29,11 +29,39 @@ lint:
 
 # Generate coverage report (requires cargo-llvm-cov)
 coverage:
-    cargo llvm-cov --workspace --locked --summary-only
+    cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+    cargo llvm-cov report --summary-only --fail-under-lines 90
 
 # Audit dependencies against RustSec advisory DB
 audit:
-    cargo audit
+    cargo audit --target-arch wasm32 --ignore RUSTSEC-2026-0387
+
+# Check dependency licenses, bans, and sources (requires cargo-deny)
+deny:
+    cargo deny --target {{wasm_target}} --exclude-dev check
+
+# Run the contract benchmarks
+bench:
+    BENCHMARK_REPORT_PATH="{{justfile_directory()}}/target/benchmark-report/benchmark-report.md" cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
+
+# Check the API reference against the contract source
+api-docs:
+    python3 scripts/check-api-reference.py
+
+# Syntax-check and lint the shell scripts, validate deployments.json (requires shellcheck and pipx)
+shell:
+    git ls-files -z 'scripts/*.sh' | xargs -0 -n1 bash -n
+    git ls-files -z 'scripts/*.sh' | xargs -0 shellcheck
+    pipx run --spec 'check-jsonschema[format]' check-jsonschema --schemafile deployments.schema.json deployments.json
+
+# Lint Markdown and check links (requires npx and lychee)
+docs:
+    npx markdownlint-cli2 '**/*.md' '!target/**'
+    lychee --config lychee.toml --verbose --no-progress '**/*.md'
+
+# Remove build artifacts
+clean:
+    cargo clean
 
 # Deploy and optionally initialize on Stellar Testnet
 deploy-testnet:

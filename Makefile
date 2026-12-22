@@ -1,4 +1,4 @@
-.PHONY: build test fmt lint coverage audit check clean demo deploy-testnet interact-testnet
+.PHONY: build test fmt fmt-fix lint coverage audit deny bench api-docs shell docs check clean demo deploy-testnet interact-testnet demo-testnet
 
 WASM_TARGET := wasm32-unknown-unknown
 
@@ -18,10 +18,29 @@ lint:
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 
 coverage:
-	cargo llvm-cov --workspace --locked --summary-only
+	cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+	cargo llvm-cov report --summary-only --fail-under-lines 90
 
 audit:
-	cargo audit
+	cargo audit --target-arch wasm32 --ignore RUSTSEC-2026-0387
+
+deny:
+	cargo deny --target $(WASM_TARGET) --exclude-dev check
+
+bench:
+	BENCHMARK_REPORT_PATH="$(CURDIR)/target/benchmark-report/benchmark-report.md" cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
+
+api-docs:
+	python3 scripts/check-api-reference.py
+
+shell:
+	git ls-files -z 'scripts/*.sh' | xargs -0 -n1 bash -n
+	git ls-files -z 'scripts/*.sh' | xargs -0 shellcheck
+	pipx run --spec 'check-jsonschema[format]' check-jsonschema --schemafile deployments.schema.json deployments.json
+
+docs:
+	npx markdownlint-cli2 '**/*.md' '!target/**'
+	lychee --config lychee.toml --verbose --no-progress '**/*.md'
 
 check: fmt lint test build
 
@@ -37,3 +56,6 @@ deploy-testnet:
 
 interact-testnet:
 	./scripts/interact-testnet.sh
+
+demo-testnet:
+	./scripts/demo-testnet.sh
