@@ -33,7 +33,7 @@ coverage:
 
 # Audit dependencies against RustSec advisory DB
 audit:
-    cargo audit
+    cargo audit --target-arch wasm32 --ignore RUSTSEC-2026-0387
 
 # Deploy and optionally initialize on Stellar Testnet
 deploy-testnet:

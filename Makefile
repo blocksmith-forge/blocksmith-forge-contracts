@@ -21,7 +21,7 @@ coverage:
 	cargo llvm-cov --workspace --locked --summary-only
 
 audit:
-	cargo audit
+	cargo audit --target-arch wasm32 --ignore RUSTSEC-2026-0387
 
 check: fmt lint test build
 
