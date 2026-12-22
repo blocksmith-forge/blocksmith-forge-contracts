@@ -30,8 +30,13 @@ Examples of unacceptable behavior include:
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the project maintainers at `aesdecodes@blocksmith-forge.com`.
+reported to the project maintainers at
+[aesdecodes@blocksmith-forge.com](mailto:aesdecodes@blocksmith-forge.com).
 All complaints will be reviewed and investigated promptly and fairly.
+
+For security vulnerabilities ([GitHub private security advisory](https://github.com/blocksmith-forge/blocksmith-forge-contracts/security/advisories/new))
+and general support ([GitHub Issues](https://github.com/blocksmith-forge/blocksmith-forge-contracts/issues)),
+see the canonical contact mapping in [SUPPORT.md](./SUPPORT.md#contact-mapping).
 
 ## Attribution
 
