@@ -13,7 +13,8 @@ Required Environment Variables:
   None (uses defaults unless initializing a pool).
 
 Optional Environment Variables (with defaults):
-  STELLAR_NETWORK     Target Stellar network name (default: testnet)
+  STELLAR_NETWORK     Target Stellar network name (default: testnet; allowed without override: testnet, futurenet, local)
+  ALLOW_NON_TESTNET   Set to "true" to allow networks other than testnet, futurenet, or local (default: false; see SECURITY.md)
   STELLAR_ACCOUNT     Stellar CLI identity / source account alias (default: deployer)
   POOL_CONTRACT_ID    Existing pool contract ID to reuse instead of deploying a new one
   INITIALIZE_POOL     Set to "true" to explicitly initialize an existing pool (default: false)
@@ -36,39 +37,22 @@ for arg in "$@"; do
   esac
 done
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib.sh
+source "$SCRIPT_DIR/lib.sh"
 cd "$ROOT_DIR"
 
+# shellcheck source=scripts/lib.sh
+source "$ROOT_DIR/scripts/lib.sh"
+
 STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
+require_safe_network "$STELLAR_NETWORK"
+
 STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
 WASM_PATH="target/wasm32-unknown-unknown/release/amm_pool.wasm"
 BUILD_COMMAND="cargo build --target wasm32-unknown-unknown --release --locked"
 
-fail() {
-  printf 'Error: %s\n' "$1" >&2
-  exit 1
-}
 
-sha256_stdin() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum | cut -d ' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 | cut -d ' ' -f1
-  else
-    fail "Neither 'sha256sum' nor 'shasum' was found."
-  fi
-}
-
-sha256_file() {
-  local file_path="$1"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$file_path" | cut -d ' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$file_path" | cut -d ' ' -f1
-  else
-    fail "Neither 'sha256sum' nor 'shasum' was found."
-  fi
-}
 
 json_escape() {
   local value="$1"
@@ -77,11 +61,70 @@ json_escape() {
   printf '%s' "$value"
 }
 
-deploy_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$STELLAR_ACCOUNT" | sha256_stdin)"
+deploy_key="$(pool_storage_key "$STELLAR_NETWORK" "$STELLAR_ACCOUNT")"
 POOL_ID_FILE="target/pool-${deploy_key}.id"
 PROVENANCE_FILE="target/pool-${deploy_key}.provenance.json"
 
-command -v stellar >/dev/null 2>&1 || fail "'stellar' CLI not found; install stellar-cli first."
+require_stellar_cli
+
+validate_network_name() {
+  local net="$1"
+  [[ -n "$net" ]] || fail "STELLAR_NETWORK must not be empty."
+  [[ "$net" =~ ^[A-Za-z0-9._-]+$ ]] || fail "STELLAR_NETWORK contains invalid characters."
+}
+
+validate_account_alias() {
+  local alias="$1"
+  [[ -n "$alias" ]] || fail "STELLAR_ACCOUNT must not be empty."
+  [[ "$alias" =~ ^[A-Za-z0-9._-]+$ ]] || fail "STELLAR_ACCOUNT alias contains invalid characters."
+  if stellar keys address "$alias" >/dev/null 2>&1; then
+    :
+  else
+    fail "STELLAR_ACCOUNT alias '$alias' is not configured in stellar keys."
+  fi
+}
+
+validate_strkey_address() {
+  local label="$1"
+  local value="$2"
+  local expected_prefix="$3"
+  local upper
+
+  [[ -n "$value" ]] || fail "$label is required."
+  upper="$(printf '%s' "$value" | tr '[:lower:]' '[:upper:]')"
+  case "$upper" in
+    TODO*|CHANGEME*|"C..."|"G...")
+      fail "$label contains a placeholder value; set a valid ${expected_prefix}... Stellar address."
+      ;;
+  esac
+  if [[ "$expected_prefix" == "C" ]]; then
+    [[ "$value" =~ ^C[A-Z2-7]{55}$ ]] || fail "$label must be a valid C... Soroban contract address."
+  elif [[ "$expected_prefix" == "G" ]]; then
+    [[ "$value" =~ ^G[A-Z2-7]{55}$ ]] || fail "$label must be a valid G... Stellar account address."
+  else
+    fail "Unsupported expected address prefix: $expected_prefix"
+  fi
+}
+
+validate_pool_config() {
+  local context="$1"
+  local norm_a norm_b
+
+  [[ -n "${TOKEN_A_ADDRESS:-}" && -n "${TOKEN_B_ADDRESS:-}" && -n "${ADMIN_ADDRESS:-}" ]] ||
+    fail "TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, and ADMIN_ADDRESS must be set before ${context}."
+  validate_strkey_address "TOKEN_A_ADDRESS" "$TOKEN_A_ADDRESS" "C"
+  validate_strkey_address "TOKEN_B_ADDRESS" "$TOKEN_B_ADDRESS" "C"
+  validate_strkey_address "ADMIN_ADDRESS" "$ADMIN_ADDRESS" "G"
+
+  norm_a="$(printf '%s' "$TOKEN_A_ADDRESS" | tr '[:lower:]' '[:upper:]')"
+  norm_b="$(printf '%s' "$TOKEN_B_ADDRESS" | tr '[:lower:]' '[:upper:]')"
+  if [[ "$norm_a" == "$norm_b" ]]; then
+    fail "TOKEN_A_ADDRESS and TOKEN_B_ADDRESS must be distinct before ${context}."
+  fi
+}
+validate_network_name "$STELLAR_NETWORK"
+validate_account_alias "$STELLAR_ACCOUNT"
+
 
 ALLOW_UNINITIALIZED="${ALLOW_UNINITIALIZED:-false}"
 
@@ -96,10 +139,7 @@ else
   if [[ "$ALLOW_UNINITIALIZED" == "true" ]]; then
     printf 'Warning: ALLOW_UNINITIALIZED=true; deploying a new pool without initialization. An uninitialized pool can be front-run by anyone who learns the contract ID. Initialize before sharing it.\n' >&2
   else
-    [[ -n "${TOKEN_A_ADDRESS:-}" && -n "${TOKEN_B_ADDRESS:-}" && -n "${ADMIN_ADDRESS:-}" ]] ||
-      fail "TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, and ADMIN_ADDRESS must be set before deploying a new contract. Refusing to leave a new pool uninitialized (front-running risk). Set ALLOW_UNINITIALIZED=true only for an intentional manual-initialization flow."
-    [[ "$TOKEN_A_ADDRESS" != TODO_* && "$TOKEN_B_ADDRESS" != TODO_* && "$ADMIN_ADDRESS" != TODO_* ]] ||
-      fail "Replace token/admin TODO placeholders before deploying and initializing a new contract."
+
   fi
 
   cargo build --target wasm32-unknown-unknown --release --locked
@@ -133,7 +173,7 @@ else
   printf '%s\n' "$pool_id" > "$POOL_ID_FILE"
 
   mkdir -p target
-  pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256_stdin)"
+  pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$pool_id")"
   INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
 
   if [[ "$ALLOW_UNINITIALIZED" != "true" ]]; then
@@ -146,7 +186,7 @@ else
       --token_a "$TOKEN_A_ADDRESS" \
       --token_b "$TOKEN_B_ADDRESS" \
       --admin "$ADMIN_ADDRESS"
-    : > "$INITIALIZED_FILE"
+    touch_marker_file "$INITIALIZED_FILE"
     printf 'Pool initialized.\n'
   else
     printf 'Pool deployed but not initialized (ALLOW_UNINITIALIZED=true). Export TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, ADMIN_ADDRESS, then rerun with INITIALIZE_POOL=true before sharing the contract ID.\n' >&2
@@ -179,14 +219,12 @@ if [[ "$created" == true ]]; then
 fi
 
 mkdir -p target
-pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256_stdin)"
+pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$pool_id")"
 INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
 if [[ "$created" != true && "${INITIALIZE_POOL:-false}" == true ]]; then
   if [[ -f "$INITIALIZED_FILE" ]]; then
     printf 'Pool initialization already recorded; skipping.\n'
-  elif [[ -n "${TOKEN_A_ADDRESS:-}" && -n "${TOKEN_B_ADDRESS:-}" && -n "${ADMIN_ADDRESS:-}" ]]; then
-    [[ "$TOKEN_A_ADDRESS" != TODO_* && "$TOKEN_B_ADDRESS" != TODO_* && "$ADMIN_ADDRESS" != TODO_* ]] ||
-      fail "Replace token/admin TODO placeholders before initializing."
+
     stellar contract invoke \
       --id "$pool_id" \
       --source "$STELLAR_ACCOUNT" \
@@ -196,7 +234,7 @@ if [[ "$created" != true && "${INITIALIZE_POOL:-false}" == true ]]; then
       --token_a "$TOKEN_A_ADDRESS" \
       --token_b "$TOKEN_B_ADDRESS" \
       --admin "$ADMIN_ADDRESS"
-    : > "$INITIALIZED_FILE"
+    touch_marker_file "$INITIALIZED_FILE"
     printf 'Pool initialized.\n'
   else
     printf 'Pool not initialized. Export TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, ADMIN_ADDRESS, then rerun with INITIALIZE_POOL=true.\n'

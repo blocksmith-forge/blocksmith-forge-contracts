@@ -1,3 +1,32 @@
+//! Unit tests for [`crate::AMMPool`], math helpers, and typed [`ContractError`] coverage.
+//!
+//! # `ContractError` Coverage Matrix
+//!
+//! | Variant (code) | Entrypoint / Helper | Test(s) |
+//! | --- | --- | --- |
+//! | `AlreadyInitialized` (1) | `initialize` | `test_initialize_rejects_double_init_and_identical_pair` |
+//! | `NotInitialized` (2) | `get_pool_info`, `set_fee_rate`, `add_liquidity`, `remove_liquidity`, `swap_exact_tokens_for_tokens`, `get_swap_quote` | `test_uninitialized_state_errors_and_defaults`, `test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl` |
+//! | `NotAuthorized` (3) | `set_fee_rate`, `propose_admin`, `accept_admin`, `pause` | `test_set_fee_rate_success_bounds_and_permissions`, `test_two_step_admin_transfer_and_authentication`, `test_pause_blocks_adds_and_swaps_but_allows_withdrawals` |
+//! | `AdminNotSet` (4) | `get_admin`, `set_fee_rate` | `test_uninitialized_state_errors_and_defaults`, `test_set_fee_rate_missing_admin_returns_admin_not_set` |
+//! | `InvalidFeeRate` (5) | `set_fee_rate` | `test_set_fee_rate_success_bounds_and_permissions` |
+//! | `InvalidAmount` (6) | `add_liquidity`, `remove_liquidity`, `swap_exact_tokens_for_tokens`, `get_swap_quote` | `test_add_liquidity_validation_and_edge_errors`, `test_liquidity_minimums_and_deadlines`, `test_remove_liquidity_failure_cases`, `test_swap_failures_and_slippage`, `test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl` |
+//! | `InvalidTokenPair` (7) | `initialize` | `test_initialize_rejects_double_init_and_identical_pair` |
+//! | `InvalidToken` (8) | `swap_exact_tokens_for_tokens`, `get_swap_quote` | `test_swap_failures_and_slippage`, `test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl` |
+//! | `InsufficientLpBalance` (9) | `remove_liquidity` | `test_remove_liquidity_failure_cases` |
+//! | `NoLiquidityPosition` (10) | `remove_liquidity` | `test_remove_liquidity_failure_cases` |
+//! | `SlippageExceeded` (11) | `add_liquidity`, `remove_liquidity`, `swap_exact_tokens_for_tokens` | `test_liquidity_minimums_and_deadlines`, `test_swap_failures_and_slippage` |
+//! | `ArithmeticOverflow` (12) | `add_liquidity`, `swap_exact_tokens_for_tokens`, `get_swap_quote` | `test_public_entrypoints_return_arithmetic_overflow`, `test_math_unit_edge_cases` |
+//! | `DivisionByZero` (13) | Unreachable via public entrypoints (`math::checked_div` helper) | `test_unreachable_math_error_helpers`, `test_math_unit_edge_cases` |
+//! | `InvalidReserve` (14) | `swap_exact_tokens_for_tokens`, `get_swap_quote` | `test_swap_failures_and_slippage`, `test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl` |
+//! | `InvalidPoolRatio` (15) | Unreachable via public entrypoints (`math::quote_deposit` helper) | `test_unreachable_math_error_helpers`, `test_math_unit_edge_cases` |
+//! | `InsufficientLiquidity` (16) | `add_liquidity` | `test_add_liquidity_validation_and_edge_errors` |
+//! | `InvalidOutput` (17) | `swap_exact_tokens_for_tokens`, `get_swap_quote` | `test_swap_failures_and_slippage`, `test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl` |
+//! | `AmountOutTooSmall` (18) | `remove_liquidity` | `test_remove_liquidity_failure_cases` |
+//! | `Reentrancy` (19) | Host-blocked on live callback; `add_liquidity`, `remove_liquidity`, `swap_exact_tokens_for_tokens` with lock held | `test_reentrancy_guard_blocks_callback`, `test_public_entrypoints_return_reentrancy_when_lock_held` |
+//! | `DeadlineExpired` (20) | `add_liquidity`, `remove_liquidity`, `swap_exact_tokens_for_tokens` | `test_liquidity_minimums_and_deadlines` |
+//! | `Paused` (21) | `add_liquidity`, `swap_exact_tokens_for_tokens` | `test_pause_blocks_adds_and_swaps_but_allows_withdrawals` |
+//! | `PendingAdminNotSet` (22) | `accept_admin`, `get_pending_admin` | `test_two_step_admin_transfer_and_authentication`, `test_get_pending_admin_none_proposed`, `test_get_pending_admin_cleared_after_accept` |
+
 use soroban_sdk::{
     contract, contractimpl,
     testutils::{storage::Instance as _, Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
@@ -548,6 +577,119 @@ fn test_add_liquidity_validation_and_edge_errors() {
             .try_add_liquidity(&lp, &1, &1_000, &0, &0, &u32::MAX),
         Err(Ok(ContractError::InsufficientLiquidity))
     );
+}
+
+#[test]
+fn test_first_deposit_minimum_liquidity_exact_boundary() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let initial_mint = 10_000i128;
+    ctx.token_a_admin.mint(&lp, &initial_mint);
+    ctx.token_b_admin.mint(&lp, &initial_mint);
+
+    let empty_pool = ctx.pool.get_pool_info();
+
+    // Below boundary: floor(sqrt(999 * 999)) = 999 < MINIMUM_LIQUIDITY (1_000).
+    assert_eq!(
+        quote_deposit(&empty_pool, MINIMUM_LIQUIDITY - 1, MINIMUM_LIQUIDITY - 1),
+        Err(ContractError::InsufficientLiquidity)
+    );
+    assert_eq!(
+        ctx.pool.try_add_liquidity(
+            &lp,
+            &(MINIMUM_LIQUIDITY - 1),
+            &(MINIMUM_LIQUIDITY - 1),
+            &0,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::InsufficientLiquidity))
+    );
+
+    // Exact equality boundary: floor(sqrt(1_000 * 1_000)) = 1_000 == MINIMUM_LIQUIDITY.
+    // Equality must be rejected because MINIMUM_LIQUIDITY (1_000) shares are permanently
+    // locked on pool creation to defend against first-depositor share-inflation attacks;
+    // allowing liquidity == 1_000 would leave `liquidity - MINIMUM_LIQUIDITY == 0` LP shares
+    // for the provider, permanently donating their deposit with zero claimable shares.
+    assert_eq!(
+        quote_deposit(&empty_pool, MINIMUM_LIQUIDITY, MINIMUM_LIQUIDITY),
+        Err(ContractError::InsufficientLiquidity)
+    );
+    // Asymmetric pair whose geometric mean still floors to exactly 1_000:
+    // floor(sqrt(1_000 * 1_002)) = floor(sqrt(1_002_000)) = 1_000 (since 1_001^2 = 1_002_001).
+    assert_eq!(
+        quote_deposit(&empty_pool, MINIMUM_LIQUIDITY, MINIMUM_LIQUIDITY + 2),
+        Err(ContractError::InsufficientLiquidity)
+    );
+    assert_eq!(
+        ctx.pool.try_add_liquidity(
+            &lp,
+            &MINIMUM_LIQUIDITY,
+            &MINIMUM_LIQUIDITY,
+            &0,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::InsufficientLiquidity))
+    );
+    assert_eq!(
+        ctx.pool.try_add_liquidity(
+            &lp,
+            &MINIMUM_LIQUIDITY,
+            &(MINIMUM_LIQUIDITY + 2),
+            &0,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::InsufficientLiquidity))
+    );
+
+    // Pool state and provider balances remain completely untouched after rejected deposits.
+    let info_before = ctx.pool.get_pool_info();
+    assert_eq!(info_before.lp_token_supply, 0);
+    assert_eq!(info_before.reserve_a, 0);
+    assert_eq!(info_before.reserve_b, 0);
+    assert_eq!(ctx.pool.get_liquidity_position(&lp).lp_token_balance, 0);
+    assert_eq!(ctx.token_a.balance(&lp), initial_mint);
+    assert_eq!(ctx.token_b.balance(&lp), initial_mint);
+
+    // Above boundary: floor(sqrt(1_001 * 1_001)) = 1_001 == MINIMUM_LIQUIDITY + 1.
+    // 1_000 shares are permanently locked and exactly 1 LP share is minted to the provider.
+    let quote_ok = quote_deposit(&empty_pool, MINIMUM_LIQUIDITY + 1, MINIMUM_LIQUIDITY + 1)
+        .expect("geometric mean of 1_001 must succeed");
+    assert_eq!(quote_ok.used_a, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(quote_ok.used_b, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(quote_ok.lp_tokens, 1);
+    assert_eq!(quote_ok.new_lp_supply, MINIMUM_LIQUIDITY + 1);
+
+    // Asymmetric pair crossing 1_001^2 = 1_002_001: floor(sqrt(1_000 * 1_003)) = 1_001.
+    let quote_asym_ok = quote_deposit(&empty_pool, MINIMUM_LIQUIDITY, MINIMUM_LIQUIDITY + 3)
+        .expect("geometric mean flooring to 1_001 must succeed");
+    assert_eq!(quote_asym_ok.lp_tokens, 1);
+    assert_eq!(quote_asym_ok.new_lp_supply, MINIMUM_LIQUIDITY + 1);
+
+    let minted = ctx.pool.add_liquidity(
+        &lp,
+        &(MINIMUM_LIQUIDITY + 1),
+        &(MINIMUM_LIQUIDITY + 1),
+        &0,
+        &0,
+        &u32::MAX,
+    );
+    assert_eq!(minted, 1);
+
+    // Verify lp_token_supply (1_000 locked + 1 minted) and provider position.
+    let info_after = ctx.pool.get_pool_info();
+    assert_eq!(info_after.lp_token_supply, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(info_after.reserve_a, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(info_after.reserve_b, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(info_after.total_liquidity, (MINIMUM_LIQUIDITY + 1) * 2);
+
+    let position = ctx.pool.get_liquidity_position(&lp);
+    assert_eq!(position.lp_token_balance, 1);
+    assert_eq!(position.amount, (MINIMUM_LIQUIDITY + 1) * 2);
+    assert_eq!(ctx.token_a.balance(&ctx.pool_id), MINIMUM_LIQUIDITY + 1);
+    assert_eq!(ctx.token_b.balance(&ctx.pool_id), MINIMUM_LIQUIDITY + 1);
 }
 
 #[test]
@@ -1386,6 +1528,110 @@ fn test_get_swap_quote_matches_swap_output_both_directions_and_fee_rates() {
 }
 
 #[test]
+fn test_public_entrypoints_return_arithmetic_overflow() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+
+    // Initial deposit overflows `checked_mul(amount_a, amount_b)` before any token transfer.
+    assert_eq!(
+        ctx.pool
+            .try_add_liquidity(&lp, &i128::MAX, &2, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::ArithmeticOverflow))
+    );
+
+    // Seed a valid pool and verify swap quote + swap overflow `checked_mul(amount_in, fee_multiplier)`.
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
+
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&ctx.token_a_id, &i128::MAX),
+        Err(Ok(ContractError::ArithmeticOverflow))
+    );
+    assert_eq!(
+        ctx.pool.try_swap_exact_tokens_for_tokens(
+            &trader,
+            &ctx.token_a_id,
+            &i128::MAX,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::ArithmeticOverflow))
+    );
+}
+
+#[test]
+fn test_public_entrypoints_return_reentrancy_when_lock_held() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.token_a_admin.mint(&trader, &10_000);
+    let shares = ctx
+        .pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
+
+    // Pre-acquire the temporary reentrancy lock to verify every guarded public entrypoint
+    // surfaces `ContractError::Reentrancy` (live callbacks are aborted earlier by the Soroban host).
+    ctx.env.as_contract(&ctx.pool_id, || {
+        crate::storage::enter_non_reentrant(&ctx.env).unwrap();
+    });
+
+    assert_eq!(
+        ctx.pool
+            .try_add_liquidity(&lp, &1_000, &1_000, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::Reentrancy))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_remove_liquidity(&lp, &shares, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::Reentrancy))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &0, &u32::MAX),
+        Err(Ok(ContractError::Reentrancy))
+    );
+
+    ctx.env.as_contract(&ctx.pool_id, || {
+        crate::storage::exit_non_reentrant(&ctx.env);
+    });
+}
+
+#[test]
+fn test_unreachable_math_error_helpers() {
+    // DivisionByZero: every public caller checks divisors > 0 first; cover checked_div directly.
+    assert_eq!(checked_div(10, 0), Err(ContractError::DivisionByZero));
+    assert_eq!(checked_div(0, 0), Err(ContractError::DivisionByZero));
+
+    // InvalidPoolRatio: add_liquidity rejects non-positive amounts and div_ceil on positive
+    // inputs is always >= 1; cover both branches of compute_optimal_amounts via quote_deposit.
+    let env = Env::default();
+    let pool = PoolInfo {
+        token_a: Address::generate(&env),
+        token_b: Address::generate(&env),
+        reserve_a: 100,
+        reserve_b: 100,
+        total_liquidity: 200,
+        lp_token_supply: 100,
+    };
+    // First branch: optimal_b = div_ceil(0 * 100, 100) = 0 <= amount_b -> InvalidPoolRatio.
+    assert_eq!(
+        quote_deposit(&pool, 0, 10),
+        Err(ContractError::InvalidPoolRatio)
+    );
+    // Second branch: optimal_b = 10 > amount_b (0), optimal_a = div_ceil(0 * 100, 100) = 0 -> InvalidPoolRatio.
+    assert_eq!(
+        quote_deposit(&pool, 10, 0),
+        Err(ContractError::InvalidPoolRatio)
+    );
+}
+
+#[test]
 fn test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl() {
     let ctx = setup();
     let fake_token = Address::generate(&ctx.env);
@@ -1452,4 +1698,5 @@ fn test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl() {
         .as_contract(&ctx.pool_id, || ctx.env.storage().instance().get_ttl());
     assert_eq!(ttl_after, ttl_before);
     assert_eq!(ctx.pool.get_pool_info(), info_before);
+
 }

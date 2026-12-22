@@ -164,6 +164,7 @@ fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
     };
 
     for step in 0..iterations {
+        let before = pool.get_pool_info();
         env.budget().reset_default();
         let actor = &actors[(next_u64() as usize) % actors.len()];
         let op = next_u64() % 10;
@@ -254,6 +255,36 @@ fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
             actors.iter().map(|a| token_b.balance(a)).sum::<i128>() + token_b.balance(pool_id);
         assert_eq!(cur_total_a, total_a);
         assert_eq!(cur_total_b, total_b);
+
+        // Pool value per LP share never decreases: deposits round the matched amount up
+        // and mints and withdrawals round down, so no operation extracts value from
+        // existing providers. Compared by cross-multiplication in u128. Reserves and
+        // supply stay below 3 * initial_mint (3e7) here, so each side is under 1e30;
+        // revisit this if the amounts above change.
+        let (ra0, rb0, s0) = (
+            before.reserve_a as u128,
+            before.reserve_b as u128,
+            before.lp_token_supply as u128,
+        );
+        let (ra1, rb1, s1) = (
+            info.reserve_a as u128,
+            info.reserve_b as u128,
+            info.lp_token_supply as u128,
+        );
+        assert!(
+            ra1 * rb1 * s0 * s0 >= ra0 * rb0 * s1 * s1,
+            "reserve_a * reserve_b / supply^2 decreased for seed 0x{initial_seed:016X} at step {step}"
+        );
+        if (4..=8).contains(&op) {
+            assert!(
+                ra1 * s0 >= ra0 * s1,
+                "reserve_a / supply decreased for seed 0x{initial_seed:016X} at step {step}"
+            );
+            assert!(
+                rb1 * s0 >= rb0 * s1,
+                "reserve_b / supply decreased for seed 0x{initial_seed:016X} at step {step}"
+            );
+        }
     }
 }
 

@@ -2,11 +2,12 @@ name: CodeQL
 
 on:
   push:
-    branches: [main, activity-readiness]
+    branches: [main]
   pull_request:
     branches: [main]
   schedule:
     - cron: "31 4 * * 1"
+  
 
 permissions:
   contents: read
@@ -22,5 +23,5 @@ jobs:
       - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
         with:
           languages: rust
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.100.1
       - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7

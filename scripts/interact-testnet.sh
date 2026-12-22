@@ -1,43 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 cd "$ROOT_DIR"
 
+# shellcheck source=scripts/lib.sh
+source "$ROOT_DIR/scripts/lib.sh"
+
 STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
+require_safe_network "$STELLAR_NETWORK"
+
 STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
 POOL_CONTRACT_ID="${POOL_CONTRACT_ID:?Export POOL_CONTRACT_ID.}"
 TOKEN_A_ADDRESS="${TOKEN_A_ADDRESS:?Export TOKEN_A_ADDRESS.}"
 LEDGER_DEADLINE="${LEDGER_DEADLINE:?Export a near-term LEDGER_DEADLINE.}"
 
-fail() {
-  printf 'Error: %s\n' "$1" >&2
-  exit 1
-}
 
-sha256_hex() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum | cut -d ' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 | cut -d ' ' -f1
-  else
-    fail "Neither 'sha256sum' nor 'shasum' found."
-  fi
-}
-
-command -v stellar >/dev/null 2>&1 || fail "'stellar' CLI not found; install stellar-cli first."
 CALLER_ADDRESS="${CALLER_ADDRESS:-$(stellar keys address "$STELLAR_ACCOUNT")}"
-[[ "$POOL_CONTRACT_ID" != TODO_* && "$TOKEN_A_ADDRESS" != TODO_* ]] ||
-  fail "Replace TODO placeholders before running the demo."
+reject_todo_placeholders "Replace TODO placeholders before running the demo." "$POOL_CONTRACT_ID" "$TOKEN_A_ADDRESS"
 [[ "$LEDGER_DEADLINE" =~ ^[0-9]+$ ]] || fail "LEDGER_DEADLINE must be a ledger sequence number."
 
-pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$POOL_CONTRACT_ID" | sha256_hex)"
+
 mkdir -p target
 done_file="target/testnet-interact-${pool_key}.done"
 started_file="target/testnet-interact-${pool_key}.started"
 [[ ! -f "$done_file" ]] || { printf 'Demo already completed for this pool; skipping.\n'; exit 0; }
 [[ ! -f "$started_file" ]] || fail "A prior demo attempt stopped partway through. Inspect the ledger and remove $started_file only when safe to retry."
-: > "$started_file"
+touch_marker_file "$started_file"
 trap 'printf "Demo stopped before completion; inspect the ledger before retrying.\\n" >&2' ERR
 
 printf '==> Querying pool info\n'

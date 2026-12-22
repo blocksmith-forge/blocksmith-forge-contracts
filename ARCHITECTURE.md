@@ -40,6 +40,8 @@ All instance keys share one TTL with the contract instance. Each `LiquidityProvi
 
 Read-only entrypoints (`get_pool_info`, `get_swap_quote`, `get_liquidity_position`, `get_admin`, `get_pending_admin`, `get_fee_rate`, and `get_paused`) read storage and do not write keys or extend TTLs.
 
+`PoolInfo` and `LiquidityPosition` carry three unrelated quantities (nominal deposit basis, current reserves, and LP share supply) that move for different reasons. See [Deposit-basis accounting](#deposit-basis-accounting) for their meaning, lifecycle, and limits.
+
 ### TTL constants
 
 `storage.rs` defines four TTL constants. Instance and persistent storage use the same ledger counts:
@@ -94,7 +96,7 @@ Each live entry has a remaining TTL measured in ledgers. If that TTL is not exte
 
 This contract never calls a restore helper. Restoration is a Soroban ledger operation: a transaction restores archived instance or persistent entries (automatically when they are included in the restore list, or with `RestoreFootprintOp`) before the contract runs. If an archived entry is in the footprint and is not restored, the transaction fails before contract logic executes. Restoration makes the entry live again at the network minimum TTL. It does not apply `INSTANCE_TTL_EXTEND_TO` or `PERSISTENT_TTL_EXTEND_TO`. A later mutating call that reaches `extend_ttl` is what bumps remaining lifetime toward `3_888_000` ledgers once the TTL has fallen below `172_800`. Reads, writes, and restoration alone do not extend TTL.
 
-See the [liveness notes](SECURITY.md#liveness-notes) in `SECURITY.md` for the operational consequences of these TTLs.
+See the [liveness notes](SECURITY.md#liveness-notes) in `SECURITY.md` for the operational consequences of these TTLs and the [LP Position Expiry and Recovery Policy](docs/LP_POSITION_EXPIRY_POLICY.md) for the full accounting trace, threat review, and recovery guidance.
 
 ## 3. Core AMM Mathematics (`src/math.rs`)
 
@@ -197,6 +199,50 @@ LP2 burns half of their shares (`lp_token_amount = 5_000` out of `10_000`) via `
 | 3 | Trader swap A → B (30 bps) | `+1_000` | `-3_739` | `0` | `16_000` | `56_261` | `30_000` |
 | 4 | LP2 partial withdrawal | `-2_666` | `-9_376` | `-5_000` | `13_334` | `46_885` | `25_000` |
 
+### Deposit-basis accounting
+
+`PoolInfo` and `LiquidityPosition` hold three quantities that are easy to confuse. They are tracked separately, change for different reasons, and only one of them is redeemable.
+
+| Quantity | Fields | What it counts | Units |
+| --- | --- | --- | --- |
+| Nominal deposit basis | `PoolInfo::total_liquidity`, `LiquidityPosition::amount` | Token units providers deposited, net of the basis retired when shares are burned | Raw units of token A and token B summed together |
+| Current reserves | `PoolInfo::reserve_a`, `PoolInfo::reserve_b` | Tokens the pool holds for each asset, fees included | Raw units of that one token |
+| LP share supply | `PoolInfo::lp_token_supply`, `LiquidityPosition::lp_token_balance` | Ownership claims on the reserves | Share units |
+
+#### Lifecycle of the deposit basis
+
+- `initialize` writes `total_liquidity = 0`, and no `LiquidityProvider` entry exists until the first `add_liquidity`.
+- `add_liquidity` adds the matched deposit `used_a + used_b` to `total_liquidity` and to the depositor's `amount`. On the initial deposit the full amount is recorded as basis even though the provider is credited only `floor(sqrt(amount_a * amount_b)) - MINIMUM_LIQUIDITY` of the `floor(sqrt(amount_a * amount_b))` minted shares.
+- A partial `remove_liquidity` subtracts `floor(total_liquidity * lp_token_amount / lp_token_supply)` from the pool and `floor(amount * lp_token_amount / position.lp_token_balance)` from the provider, then writes both with checked arithmetic. A full exit retires the provider's whole basis and `write_or_prune_position` deletes the entry, so `get_liquidity_position` returns a zero position afterwards.
+- `swap_exact_tokens_for_tokens` writes only `reserve_a` and `reserve_b`. The basis records what providers put in, not what the pool currently holds, and a trade must not fabricate deposits. Fees stay inside the reserves, so the redeemable value of a share rises while the recorded basis stays flat.
+
+#### Example: basis versus reserves
+
+The [worked numeric example](#worked-numeric-example-add-swap-remove) above, with the basis fields added:
+
+| Step | Action | `total_liquidity` | LP1 `amount` | LP2 `amount` | `reserve_a` | `reserve_b` | `lp_token_supply` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | LP1 initial deposit | `50_000` | `50_000` | `0` | `10_000` | `40_000` | `20_000` |
+| 2 | LP2 ratio-matched deposit (`5_000` / `20_000` used) | `75_000` | `50_000` | `25_000` | `15_000` | `60_000` | `30_000` |
+| 3 | Trader swap A → B, `3_739` out | `75_000` | `50_000` | `25_000` | `16_000` | `56_261` | `30_000` |
+| 4 | LP2 partial withdrawal, `5_000` shares | `62_500` | `50_000` | `12_500` | `13_334` | `46_885` | `25_000` |
+
+Step 3 is the important row. The swap moved the reserves to `16_000 + 56_261 = 72_261` while the basis stayed at `75_000`: the `3_739` tokens paid out and the fee left in the pool never appear in any `amount`. After step 4 the provider amounts sum to `50_000 + 12_500 = 62_500`, equal to `total_liquidity` here but not to the reserves, which sum to `13_334 + 46_885 = 60_219`. None of those three figures is a redeemable value: LP1 holds `19_000` of `25_000` shares and would receive `floor(13_334 * 19_000 / 25_000) = 10_133` token A plus `floor(46_885 * 19_000 / 25_000) = 35_632` token B, well below its `50_000` nominal basis.
+
+#### Why the numbers diverge
+
+- **Swaps and fees leave the basis alone.** Trades move reserves only, so summed provider amounts stop matching reserves as soon as the pool earns a fee or a price moves.
+- **Basis is not divided in proportion to supply.** The initial depositor's `amount` is the whole deposit (`50_000` above) while it holds `19_000` of the `20_000` minted shares; the locked `MINIMUM_LIQUIDITY` `1_000` shares carry basis that no position records. After every provider has exited, the pool still reports `total_liquidity = 2_500`, the locked shares' share of the original `50_000` basis, while the reserves fall back to `534` / `1_876`, the claim those locked shares can never redeem.
+- **Partial withdrawals round twice, independently.** The pool retires basis over `lp_token_supply` and the provider over its own share balance, each with a floor division. Once providers hold different basis per share, a partial exit can reduce a provider's `amount` by more than it reduces `total_liquidity`, and the summed positions drift below the pool figure by more than rounding dust.
+
+#### Limitations
+
+- No entrypoint reads `total_liquidity` or `position.amount`. Payouts come from `quote_withdrawal` over `reserve_a`, `reserve_b`, and the caller's share balance, so neither field affects settlement, limits, fees, or authorization.
+- `total_liquidity` adds two assets with independent decimals into a single integer. It is not a token balance, not comparable across pools, and not a TVL figure.
+- The redeemable value of a position is `floor(reserve_a * lp_token_balance / lp_token_supply)` and `floor(reserve_b * lp_token_balance / lp_token_supply)`, evaluated when the withdrawal executes.
+- Integrators that need deposit history should use `LiquidityEvent` emissions rather than these fields.
+- Both fields are serialized inside `PoolInfo` and `LiquidityPosition`. Their meaning is fixed by this section; reinterpreting or removing them would be a storage-layout and compatibility change and needs its own issue.
+
 ## 4. Administration and upgradeability
 
 The current administrator controls the capped fee, pause state, and proposal of a successor; the successor must authorize `accept_admin`. Pausing blocks only swaps and deposits, not withdrawals. The contract contains no in-contract Wasm-upgrade entrypoint or admin-controlled upgrade mechanism. Deployment-level upgrade authority is not established by this source and must be confirmed for a deployed instance (`TODO`). See the [Testnet verification procedure](docs/UPGRADE_VERIFICATION.md).
@@ -221,4 +267,94 @@ sequenceDiagram
     AMMPool->>TokenB: transfer(pool -> trader, amount_out)
     AMMPool->>AMMPool: emit SwapEvent
     AMMPool->>Storage: exit_non_reentrant()
+```
+
+### `add_liquidity`
+
+Follows the same checks-effects-interactions pattern as the swap path above, with a deposit quote, LP share accounting, and a per-provider position write before either transfer. Error names refer to `ContractError` in `contracts/amm_pool/src/errors.rs`; the quote errors come from `math::quote_deposit`.
+
+```mermaid
+sequenceDiagram
+    participant Provider
+    participant AMMPool
+    participant Storage
+    participant TokenA
+    participant TokenB
+
+    Provider->>AMMPool: add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline)
+    AMMPool->>AMMPool: provider.require_auth()
+    AMMPool->>AMMPool: validate_positive_amount(amount_a), validate_positive_amount(amount_b)
+    Note over AMMPool: ContractError::InvalidAmount
+    AMMPool->>AMMPool: validate_minimum_amount(amount_a_min), validate_minimum_amount(amount_b_min)
+    Note over AMMPool: ContractError::InvalidAmount
+    AMMPool->>AMMPool: check_deadline(deadline)
+    Note over AMMPool: ContractError::DeadlineExpired
+    AMMPool->>Storage: is_paused()
+    Note over AMMPool: ContractError::Paused
+    AMMPool->>Storage: enter_non_reentrant() [Temporary]
+    Note over AMMPool: ContractError::Reentrancy
+    AMMPool->>Storage: read_pool_info()
+    Note over AMMPool: ContractError::NotInitialized
+    AMMPool->>AMMPool: quote_deposit(pool_info, amount_a, amount_b)
+    Note over AMMPool: ContractError::InvalidReserve, InvalidPoolRatio,<br/>InsufficientLiquidity, ArithmeticOverflow
+    AMMPool->>AMMPool: slippage check used_a >= amount_a_min, used_b >= amount_b_min
+    Note over AMMPool: ContractError::SlippageExceeded
+    AMMPool->>AMMPool: checked_add deposit_sum, reserves, total_liquidity, lp_token_supply
+    Note over AMMPool: ContractError::ArithmeticOverflow
+    AMMPool->>Storage: write_pool_info()
+    AMMPool->>Storage: read_position_or_default(), checked_add amount and lp_token_balance, write_or_prune_position()
+    Note over AMMPool: ContractError::ArithmeticOverflow
+    AMMPool->>Storage: extend_instance_ttl()
+    AMMPool->>TokenA: transfer(provider -> pool, used_a)
+    AMMPool->>TokenB: transfer(provider -> pool, used_b)
+    AMMPool->>AMMPool: emit_liquidity(provider, used_a, used_b, lp_tokens, added = true)
+    AMMPool->>Storage: exit_non_reentrant()
+    AMMPool-->>Provider: Ok(lp_tokens)
+```
+
+### `remove_liquidity`
+
+Burns LP shares, so the quote and the basis accounting run in reverse: reserves and `total_liquidity` decrease, the position shrinks, and tokens move pool to provider. Note that `remove_liquidity` deliberately has no pause check, matching section 4. Errors come from `ContractError` and from `math::quote_withdrawal`.
+
+```mermaid
+sequenceDiagram
+    participant Provider
+    participant AMMPool
+    participant Storage
+    participant TokenA
+    participant TokenB
+
+    Provider->>AMMPool: remove_liquidity(provider, lp_token_amount, amount_a_min, amount_b_min, deadline)
+    AMMPool->>AMMPool: provider.require_auth()
+    AMMPool->>AMMPool: validate_positive_amount(lp_token_amount)
+    Note over AMMPool: ContractError::InvalidAmount
+    AMMPool->>AMMPool: validate_minimum_amount(amount_a_min), validate_minimum_amount(amount_b_min)
+    Note over AMMPool: ContractError::InvalidAmount
+    AMMPool->>AMMPool: check_deadline(deadline)
+    Note over AMMPool: ContractError::DeadlineExpired
+    AMMPool->>Storage: enter_non_reentrant() [Temporary]
+    Note over AMMPool: ContractError::Reentrancy
+    AMMPool->>Storage: read_pool_info()
+    Note over AMMPool: ContractError::NotInitialized
+    AMMPool->>Storage: read_position(provider)
+    Note over AMMPool: ContractError::NoLiquidityPosition
+    AMMPool->>AMMPool: position.lp_token_balance >= lp_token_amount?
+    Note over AMMPool: ContractError::InsufficientLpBalance
+    AMMPool->>AMMPool: quote_withdrawal(reserve_a, reserve_b, lp_token_supply, lp_token_amount)
+    Note over AMMPool: ContractError::InvalidReserve, AmountOutTooSmall,<br/>ArithmeticOverflow
+    AMMPool->>AMMPool: slippage check amount_a >= amount_a_min, amount_b >= amount_b_min
+    Note over AMMPool: ContractError::SlippageExceeded
+    AMMPool->>AMMPool: burned_pool_basis, burned_position_basis (checked_mul, checked_div)
+    Note over AMMPool: ContractError::ArithmeticOverflow
+    AMMPool->>AMMPool: reduce reserves, total_liquidity, lp_token_supply
+    Note over AMMPool: ContractError::ArithmeticOverflow
+    AMMPool->>Storage: write_pool_info()
+    AMMPool->>Storage: shrink position, write_or_prune_position()
+    Note over AMMPool: ContractError::ArithmeticOverflow
+    AMMPool->>Storage: extend_instance_ttl()
+    AMMPool->>TokenA: transfer(pool -> provider, amount_a)
+    AMMPool->>TokenB: transfer(pool -> provider, amount_b)
+    AMMPool->>AMMPool: emit_liquidity(provider, amount_a, amount_b, lp_token_amount, added = false)
+    AMMPool->>Storage: exit_non_reentrant()
+    AMMPool-->>Provider: Ok((amount_a, amount_b))
 ```

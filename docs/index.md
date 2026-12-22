@@ -8,6 +8,7 @@ Soroban constant-product AMM documentation.
 
 - [Contract API reference](./API_REFERENCE.html)
 - [Supported token behavior](./SUPPORTED_TOKENS.html)
+- [LP position expiry and recovery policy](./LP_POSITION_EXPIRY_POLICY.html)
 - [GitHub Pages deployment](./PAGES_DEPLOYMENT.html)
 - [Deployment provenance and verification](./DEPLOYMENT_PROVENANCE.html)
 - [Architecture](https://github.com/blocksmith-forge/blocksmith-forge-contracts/blob/main/ARCHITECTURE.md)

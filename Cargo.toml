@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["contracts/amm_pool"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"

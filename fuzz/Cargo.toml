@@ -1,0 +1,48 @@
+[package]
+name = "amm_pool-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = { version = "1", features = ["derive"] }
+libfuzzer-sys = "0.4"
+soroban-sdk = { version = "=21.7.7", features = ["testutils"] }
+
+[dependencies.amm_pool]
+path = "../contracts/amm_pool"
+
+# Prevent this from interfering with workspaces
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "integer_sqrt"
+path = "fuzz_targets/integer_sqrt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "quote_swap_output"
+path = "fuzz_targets/quote_swap_output.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "quote_deposit"
+path = "fuzz_targets/quote_deposit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "quote_withdrawal"
+path = "fuzz_targets/quote_withdrawal.rs"
+test = false
+doc = false
+bench = false
