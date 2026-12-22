@@ -19,7 +19,7 @@ lint:
 
 coverage:
 	cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
-	cargo llvm-cov report --summary-only
+	cargo llvm-cov report --summary-only --fail-under-lines 90
 
 audit:
 	cargo audit --target-arch wasm32 --ignore RUSTSEC-2026-0387
@@ -36,6 +36,7 @@ api-docs:
 shell:
 	git ls-files -z 'scripts/*.sh' | xargs -0 -n1 bash -n
 	git ls-files -z 'scripts/*.sh' | xargs -0 shellcheck
+	pipx run --spec 'check-jsonschema[format]' check-jsonschema --schemafile deployments.schema.json deployments.json
 
 docs:
 	npx markdownlint-cli2 '**/*.md' '!target/**'

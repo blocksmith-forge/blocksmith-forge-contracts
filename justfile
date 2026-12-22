@@ -30,7 +30,7 @@ lint:
 # Generate coverage report (requires cargo-llvm-cov)
 coverage:
     cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
-    cargo llvm-cov report --summary-only
+    cargo llvm-cov report --summary-only --fail-under-lines 90
 
 # Audit dependencies against RustSec advisory DB
 audit:
@@ -48,10 +48,11 @@ bench:
 api-docs:
     python3 scripts/check-api-reference.py
 
-# Syntax-check and lint the shell scripts (requires shellcheck)
+# Syntax-check and lint the shell scripts, validate deployments.json (requires shellcheck and pipx)
 shell:
     git ls-files -z 'scripts/*.sh' | xargs -0 -n1 bash -n
     git ls-files -z 'scripts/*.sh' | xargs -0 shellcheck
+    pipx run --spec 'check-jsonschema[format]' check-jsonschema --schemafile deployments.schema.json deployments.json
 
 # Lint Markdown and check links (requires npx and lychee)
 docs:

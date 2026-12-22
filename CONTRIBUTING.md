@@ -72,7 +72,7 @@ The other CI jobs can be run locally too. Each target works with both `make` and
 | `deny` | Dependency Policy | `cargo-deny` |
 | `bench` | Contract Benchmarks | |
 | `api-docs` | API Reference Check | `python3` |
-| `shell` | Shell Scripts | `shellcheck` |
+| `shell` | Shell Scripts | `shellcheck`, `pipx` |
 | `docs` | Docs Lint & Links | `npx`, `lychee` |
 
 ## Documentation Checks
