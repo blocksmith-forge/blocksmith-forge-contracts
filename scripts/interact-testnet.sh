@@ -50,7 +50,18 @@ LP_MINTED="$(stellar contract invoke \
   --amount_a_min 99000 \
   --amount_b_min 99000 \
   --deadline "$LEDGER_DEADLINE")"
-[[ "$LP_MINTED" =~ ^[0-9]+$ ]] || fail "Could not parse minted LP shares returned by stellar-cli."
+LP_MINTED_CLEAN="$(printf '%s' "$LP_MINTED" | tr -d '"'\ | tr -d '[:space:]')"
+if [[ ! "$LP_MINTED_CLEAN" =~ ^[0-9]+$ ]]; then
+  LP_MINTED_MATCHES="$(printf '%s\n' "$LP_MINTED" | grep -oE '[0-9]+' || true)"
+  LP_MINTED_COUNT="$(printf '%s\n' "$LP_MINTED_MATCHES" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
+  if [[ "$LP_MINTED_COUNT" -eq 1 ]]; then
+    LP_MINTED_CLEAN="$(printf '%s\n' "$LP_MINTED_MATCHES" | sed '/^$/d' | head -n 1)"
+  fi
+fi
+if [[ ! "$LP_MINTED_CLEAN" =~ ^[0-9]+$ ]]; then
+  fail "Could not parse minted LP shares returned by stellar-cli (raw: '${LP_MINTED}'). Liquidity may already have been added on-chain; inspect pool state with: stellar contract invoke --id '${POOL_CONTRACT_ID}' --source '${STELLAR_ACCOUNT}' --network '${STELLAR_NETWORK}' --send=no -- get_pool_info. The .started marker at '${started_file}' blocks duplicate retries; verify the ledger before removing it."
+fi
+LP_MINTED="$LP_MINTED_CLEAN"
 
 printf '==> Swapping token A for token B\n'
 stellar contract invoke \
