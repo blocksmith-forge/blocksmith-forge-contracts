@@ -1,4 +1,4 @@
-.PHONY: build test fmt lint coverage audit deny bench check clean demo deploy-testnet interact-testnet
+.PHONY: build test fmt fmt-fix lint coverage audit deny bench check clean demo deploy-testnet interact-testnet demo-testnet
 
 WASM_TARGET := wasm32-unknown-unknown
 
@@ -43,3 +43,6 @@ deploy-testnet:
 
 interact-testnet:
 	./scripts/interact-testnet.sh
+
+demo-testnet:
+	./scripts/demo-testnet.sh
