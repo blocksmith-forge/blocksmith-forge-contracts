@@ -1453,6 +1453,3 @@ fn test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl() {
     assert_eq!(ttl_after, ttl_before);
     assert_eq!(ctx.pool.get_pool_info(), info_before);
 }
-
-
-}
