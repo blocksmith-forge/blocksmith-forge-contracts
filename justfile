@@ -42,7 +42,7 @@ deny:
 
 # Run the contract benchmarks
 bench:
-    cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
+    BENCHMARK_REPORT_PATH="{{justfile_directory()}}/target/benchmark-report/benchmark-report.md" cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
 
 # Check the API reference against the contract source
 api-docs:

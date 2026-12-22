@@ -28,7 +28,7 @@ deny:
 	cargo deny --target $(WASM_TARGET) --exclude-dev check
 
 bench:
-	cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
+	BENCHMARK_REPORT_PATH="$(CURDIR)/target/benchmark-report/benchmark-report.md" cargo test -p amm_pool --test benchmark --locked -- --ignored --nocapture
 
 api-docs:
 	python3 scripts/check-api-reference.py
