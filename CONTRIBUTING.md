@@ -63,7 +63,17 @@ defaults to `debug-only`, which only logs what it would do.
    ```
    (Or run `just check` / `make check`.)
 
+The other CI jobs can be run locally too. Each target works with both `make` and `just`:
 
+| Target | CI job | Requires |
+| --- | --- | --- |
+| `coverage` | Coverage | `cargo-llvm-cov` |
+| `audit` | Dependency Audit | `cargo-audit` |
+| `deny` | Dependency Policy | `cargo-deny` |
+| `bench` | Contract Benchmarks | |
+| `api-docs` | API Reference Check | `python3` |
+| `shell` | Shell Scripts | `shellcheck` |
+| `docs` | Docs Lint & Links | `npx`, `lychee` |
 
 ## Documentation Checks
 
@@ -72,16 +82,16 @@ Pull requests automatically run Markdown linting and link checking in the `Docs 
 - **Markdown lint**: configured in [`.markdownlint.json`](.markdownlint.json) and checked with `markdownlint-cli2`.
 - **Link checking**: configured in [`lychee.toml`](lychee.toml) and checked with `lychee`.
 
-You can run both checks locally if you have the tools installed:
+You can run both checks locally with `make docs` or `just docs` if you have the tools installed:
 
 ```bash
 npx markdownlint-cli2 "**/*.md" "!target/**"
-lychee --config lychee.toml "**/*.md"
+lychee --config lychee.toml --verbose --no-progress "**/*.md"
 ```
 
 ## Shell Script Checks
 
-The `Shell Scripts` CI job runs `bash -n` and [ShellCheck](https://www.shellcheck.net/) on every script in `scripts/*.sh`. ShellCheck is pinned to the version and SHA-256 in `.github/workflows/ci.yml`. The job only parses the scripts; it never runs them against a network. To run the same checks locally:
+The `Shell Scripts` CI job runs `bash -n` and [ShellCheck](https://www.shellcheck.net/) on every script in `scripts/*.sh`. ShellCheck is pinned to the version and SHA-256 in `.github/workflows/ci.yml`. The job only parses the scripts; it never runs them against a network. To run the same checks locally, use `make shell` or `just shell`, or:
 
 ```bash
 for f in scripts/*.sh; do bash -n "$f"; done
