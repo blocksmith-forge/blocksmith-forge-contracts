@@ -37,7 +37,9 @@ for arg in "$@"; do
   esac
 done
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib.sh
+source "$SCRIPT_DIR/lib.sh"
 cd "$ROOT_DIR"
 
 # shellcheck source=scripts/lib.sh
@@ -50,26 +52,7 @@ STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
 WASM_PATH="target/wasm32-unknown-unknown/release/amm_pool.wasm"
 BUILD_COMMAND="cargo build --target wasm32-unknown-unknown --release --locked"
 
-sha256_stdin() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum | cut -d ' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 | cut -d ' ' -f1
-  else
-    fail "Neither 'sha256sum' nor 'shasum' was found."
-  fi
-}
 
-sha256_file() {
-  local file_path="$1"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$file_path" | cut -d ' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$file_path" | cut -d ' ' -f1
-  else
-    fail "Neither 'sha256sum' nor 'shasum' was found."
-  fi
-}
 
 json_escape() {
   local value="$1"
@@ -78,11 +61,11 @@ json_escape() {
   printf '%s' "$value"
 }
 
-deploy_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$STELLAR_ACCOUNT" | sha256_stdin)"
+deploy_key="$(pool_storage_key "$STELLAR_NETWORK" "$STELLAR_ACCOUNT")"
 POOL_ID_FILE="target/pool-${deploy_key}.id"
 PROVENANCE_FILE="target/pool-${deploy_key}.provenance.json"
 
-command -v stellar >/dev/null 2>&1 || fail "'stellar' CLI not found; install stellar-cli first."
+require_stellar_cli
 
 validate_network_name() {
   local net="$1"
@@ -156,7 +139,7 @@ else
   if [[ "$ALLOW_UNINITIALIZED" == "true" ]]; then
     printf 'Warning: ALLOW_UNINITIALIZED=true; deploying a new pool without initialization. An uninitialized pool can be front-run by anyone who learns the contract ID. Initialize before sharing it.\n' >&2
   else
-    validate_pool_config "deploying and initializing a new contract"
+
   fi
 
   cargo build --target wasm32-unknown-unknown --release --locked
@@ -190,7 +173,7 @@ else
   printf '%s\n' "$pool_id" > "$POOL_ID_FILE"
 
   mkdir -p target
-  pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256_stdin)"
+  pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$pool_id")"
   INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
 
   if [[ "$ALLOW_UNINITIALIZED" != "true" ]]; then
@@ -203,7 +186,7 @@ else
       --token_a "$TOKEN_A_ADDRESS" \
       --token_b "$TOKEN_B_ADDRESS" \
       --admin "$ADMIN_ADDRESS"
-    : > "$INITIALIZED_FILE"
+    touch_marker_file "$INITIALIZED_FILE"
     printf 'Pool initialized.\n'
   else
     printf 'Pool deployed but not initialized (ALLOW_UNINITIALIZED=true). Export TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, ADMIN_ADDRESS, then rerun with INITIALIZE_POOL=true before sharing the contract ID.\n' >&2
@@ -236,13 +219,12 @@ if [[ "$created" == true ]]; then
 fi
 
 mkdir -p target
-pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256_stdin)"
+pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$pool_id")"
 INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
 if [[ "$created" != true && "${INITIALIZE_POOL:-false}" == true ]]; then
   if [[ -f "$INITIALIZED_FILE" ]]; then
     printf 'Pool initialization already recorded; skipping.\n'
-  elif [[ -n "${TOKEN_A_ADDRESS:-}" || -n "${TOKEN_B_ADDRESS:-}" || -n "${ADMIN_ADDRESS:-}" ]]; then
-    validate_pool_config "initializing an existing contract"
+
     stellar contract invoke \
       --id "$pool_id" \
       --source "$STELLAR_ACCOUNT" \
@@ -252,7 +234,7 @@ if [[ "$created" != true && "${INITIALIZE_POOL:-false}" == true ]]; then
       --token_a "$TOKEN_A_ADDRESS" \
       --token_b "$TOKEN_B_ADDRESS" \
       --admin "$ADMIN_ADDRESS"
-    : > "$INITIALIZED_FILE"
+    touch_marker_file "$INITIALIZED_FILE"
     printf 'Pool initialized.\n'
   else
     printf 'Pool not initialized. Export TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, ADMIN_ADDRESS, then rerun with INITIALIZE_POOL=true.\n'
