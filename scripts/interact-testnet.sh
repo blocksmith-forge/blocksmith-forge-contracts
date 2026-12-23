@@ -23,10 +23,11 @@ POOL_CONTRACT_ID="${POOL_CONTRACT_ID:?Export POOL_CONTRACT_ID.}"
 TOKEN_A_ADDRESS="${TOKEN_A_ADDRESS:?Export TOKEN_A_ADDRESS.}"
 TOKEN_B_ADDRESS="${TOKEN_B_ADDRESS:?Export TOKEN_B_ADDRESS.}"
 LEDGER_DEADLINE="${LEDGER_DEADLINE:?Export a near-term LEDGER_DEADLINE.}"
-CALLER_ADDRESS="${CALLER_ADDRESS:-$(stellar keys address "$STELLAR_ACCOUNT")}"
+CALLER_ADDRESS="${CALLER_ADDRESS:-}"
 
 require_safe_network "$STELLAR_NETWORK"
 require_stellar_cli
+CALLER_ADDRESS="${CALLER_ADDRESS:-$(stellar keys address "$STELLAR_ACCOUNT")}"
 reject_todo_placeholders "Replace all TODO/placeholder values before interaction." \
   "$POOL_CONTRACT_ID" "$TOKEN_A_ADDRESS" "$TOKEN_B_ADDRESS" "$CALLER_ADDRESS"
 [[ "$POOL_CONTRACT_ID" =~ ^C[A-Z2-7]{55}$ ]] || fail "POOL_CONTRACT_ID is not a valid contract address."
