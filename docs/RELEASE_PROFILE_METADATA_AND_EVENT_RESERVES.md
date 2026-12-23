@@ -140,7 +140,7 @@ In `contracts/amm_pool/src/lib.rs`:
 3. Remove `PoolDataKey` from the `pub use crate::types::{...}` re-export list
    in `lib.rs`: after the change nothing in `lib.rs` references it. The type
    itself remains public at `crate::types::PoolDataKey` (the already-public
-   `types` module), and `src/test.rs` imports it from `crate::types`.
+   `types` module), and `src/test/mod.rs` imports it from `crate::types`.
 
 ### Invariants and tests
 
@@ -357,7 +357,7 @@ Payloads and contract code:
 
 Tests:
 
-- `contracts/amm_pool/src/test.rs` — update the expected `LiquidityEvent`
+- `contracts/amm_pool/src/test/liquidity.rs` — update the expected `LiquidityEvent`
   payload literal (add/remove assertions) and `SwapEvent` payload literal to
   include `reserve_a`/`reserve_b`; add assertions that the event reserves
   equal `get_pool_info()` reserves after each swap direction, add, and remove.

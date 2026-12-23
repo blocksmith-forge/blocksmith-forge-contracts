@@ -33,7 +33,7 @@ Between `soroban-sdk` 21.x and 30.x, Stellar moved Soroban contracts from `wasm3
 
 **Affected call sites (8 total):**
 
-- `contracts/amm_pool/src/test.rs`: lines 48, 129, 801, 805
+- `contracts/amm_pool/src/test/` submodules: lines 48, 129, 801, 805
 - `contracts/amm_pool/tests/benchmark.rs`: line 44
 - `contracts/amm_pool/tests/integration.rs`: lines 30, 103, 146
 
@@ -50,12 +50,12 @@ Between `soroban-sdk` 21.x and 30.x, Stellar moved Soroban contracts from `wasm3
 - `emit_liquidity` (`liq_add` / `liq_rem`)
 - `emit_swap` (`swap`)
 
-`contracts/amm_pool/src/test.rs` asserts on emitted events via `ctx.env.events().all()` at lines 88, 198, 363, and 651.
+`contracts/amm_pool/src/test/` submodules asserts on emitted events via `ctx.env.events().all()` at lines 88, 198, 363, and 651.
 
 **Resolution:**
 
 - Newer `soroban-sdk` versions introduced `#[contractevent]` and deprecated untyped `env.events().publish(...)`. When compiling against 30.x, check whether `publish` emits deprecation warnings (which fail `cargo clippy -- -D warnings`) or was removed.
-- If migrating to `#[contractevent]`, preserve the exact topic symbols (`init`, `fee_upd`, `adm_prop`, `adm_acc`, `pause`, `liq_add`, `liq_rem`, `swap`) and payload fields so the contract's public event interface remains unchanged, and update the `events().all()` assertions in `src/test.rs` accordingly.
+- If migrating to `#[contractevent]`, preserve the exact topic symbols (`init`, `fee_upd`, `adm_prop`, `adm_acc`, `pause`, `liq_add`, `liq_rem`, `swap`) and payload fields so the contract's public event interface remains unchanged, and update the `events().all()` assertions in `src/test/` submodules accordingly.
 
 ### 4. Macros, Types, Errors, and Muxed Addresses (Low Risk / Compatible)
 
