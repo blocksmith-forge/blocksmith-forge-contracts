@@ -1,8 +1,13 @@
 {
   "network": "testnet",
+  "network_passphrase": "Test SDF Network ; September 2015",
+  "rpc_url": "https://soroban-testnet.stellar.org",
+  "explorer_base_url": "https://stellar.expert/explorer/testnet",
+  "status": "not_deployed",
   "contract": {
     "address": "TODO",
-    "transaction_hash": "TODO"
+    "deployment_transaction_hash": "TODO",
+    "initialization_transaction_hash": "TODO"
   },
   "tokens": {
     "token_a": "TODO",
@@ -10,12 +15,73 @@
   },
   "deployer": "TODO",
   "deployed_at": "TODO",
+  "operations": {
+    "add_liquidity": {
+      "transaction_hash": "TODO",
+      "amount_a": "TODO",
+      "amount_b": "TODO",
+      "lp_shares_minted": "TODO"
+    },
+    "swap": {
+      "transaction_hash": "TODO",
+      "token_in": "TODO",
+      "amount_in": "TODO",
+      "amount_out": "TODO"
+    },
+    "remove_liquidity": {
+      "transaction_hash": "TODO",
+      "lp_shares_burned": "TODO",
+      "amount_a_received": "TODO",
+      "amount_b_received": "TODO"
+    }
+  },
+  "verification": {
+    "contract_address_verified": false,
+    "token_a_verified": false,
+    "token_b_verified": false,
+    "transactions_verified": false,
+    "pool_configuration_verified": false,
+    "verified_at": "TODO",
+    "method": "Verify each contract/account and transaction on Stellar Testnet using the public RPC and Stellar Expert explorer. Record only successful transaction hashes and independently confirmed operation details."
+  },
   "provenance": {
     "source_commit": "TODO",
     "rust_toolchain": "TODO",
-    "build_command": "TODO",
-    "wasm_artifact": "TODO",
+    "build_command": "cargo build --target wasm32-unknown-unknown --release --locked",
+    "wasm_artifact": "target/wasm32-unknown-unknown/release/amm_pool.wasm",
     "wasm_sha256": "TODO"
   },
-  "notes": "Populate only after a successful, independently verified deployment."
+  "transcript": [
+    {
+      "step": "deploy",
+      "status": "not_run",
+      "transaction_hash": "TODO",
+      "result": "TODO"
+    },
+    {
+      "step": "initialize",
+      "status": "not_run",
+      "transaction_hash": "TODO",
+      "result": "TODO"
+    },
+    {
+      "step": "add_liquidity",
+      "status": "not_run",
+      "transaction_hash": "TODO",
+      "result": "TODO"
+    },
+    {
+      "step": "swap_exact_tokens_for_tokens",
+      "status": "not_run",
+      "transaction_hash": "TODO",
+      "result": "TODO"
+    },
+    {
+      "step": "remove_liquidity",
+      "status": "not_run",
+      "transaction_hash": "TODO",
+      "result": "TODO"
+    }
+  ],
+  "notes": "This is an evidence template, not a claim of deployment. Populate only after running the Testnet flow with a funded test account and independently verifying every address and transaction. Never commit secret seeds, private keys, key files, or credentials."
 }
