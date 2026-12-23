@@ -2,6 +2,7 @@
 # Shared, side-effect-light helpers for repository scripts.
 # shellcheck shell=bash
 
+# shellcheck disable=SC2034 # Exported to every script that sources this library.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 fail() {
