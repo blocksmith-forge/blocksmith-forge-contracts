@@ -204,6 +204,7 @@ stellar contract invoke \
 - [Benchmarks and measurement TODOs](docs/BENCHMARKS.md)
 - [Windows Setup Guide](docs/WINDOWS.md)
 - [Security Policy & Threat Model](SECURITY.md)
+- [Pool Accounting Invariants and Test Coverage](INVARIANTS.md)
 - [Internal Review (not an audit)](AUDIT.md)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)

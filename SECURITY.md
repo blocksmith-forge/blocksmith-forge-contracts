@@ -21,6 +21,9 @@ This repository contains an internal review, not an independent security audit. 
 
 These are source-level test mappings, not claims that an external security reviewer has validated the mitigations.
 
+See [Pool Accounting Invariants](INVARIANTS.md) for the accounting conditions,
+their exact enforcing tests, token assumptions, and linked coverage gaps.
+
 ## Liveness notes
 
 Pool availability depends on Soroban storage TTLs. Instance keys share one TTL; each `LiquidityProvider(Address)` entry has its own persistent TTL. The storage layout, TTL constants, day conversions at 5-second ledgers, and the calls that extend those entries are documented in [State & Soroban Storage Layout](ARCHITECTURE.md#2-state--soroban-storage-layout).
