@@ -39,6 +39,8 @@ BUILD_COMMAND="cargo build --target wasm32-unknown-unknown --release --locked"
 
 require_safe_network "$STELLAR_NETWORK"
 require_stellar_cli
+[[ ! ("$ALLOW_UNINITIALIZED" == "true" && "$INITIALIZE_POOL" == "true") ]] ||
+  fail "Do not combine ALLOW_UNINITIALIZED=true with INITIALIZE_POOL=true. Deploy first, then initialize the existing pool in a separate verified step."
 
 validate_address() {
   local label="$1" value="$2" prefix="$3"
