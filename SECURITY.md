@@ -65,7 +65,7 @@ Do not open a public issue or post exploit details publicly. Report vulnerabilit
 
 Include the affected entrypoint, impact, and a minimal reproduction where possible. Do not include private keys or other secrets in a report.
 
-For general support and Code of Conduct contacts, see the contact mapping in [SUPPORT.md](./SUPPORT.md#contact-mapping).
+For general support ([GitHub Issues](https://github.com/blocksmith-forge/blocksmith-forge-contracts/issues)) and Code of Conduct enforcement ([aesdecodes@blocksmith-forge.com](mailto:aesdecodes@blocksmith-forge.com)), see the canonical contact mapping in [SUPPORT.md](./SUPPORT.md#contact-mapping).
 
 ### Response and disclosure timeline
 
