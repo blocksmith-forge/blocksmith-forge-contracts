@@ -9,6 +9,7 @@
     "contract",
     "tokens",
     "deployer",
+    "admin",
     "deployed_at",
     "provenance",
     "notes"
@@ -279,6 +280,9 @@
           }
         }
       }
+    },
+    "admin": {
+      "$ref": "#/$defs/accountOrTodo"
     }
   },
   "$defs": {
