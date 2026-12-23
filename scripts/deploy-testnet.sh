@@ -42,9 +42,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 cd "$ROOT_DIR"
 
-# shellcheck source=scripts/lib.sh
-source "$ROOT_DIR/scripts/lib.sh"
-
 STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
 require_safe_network "$STELLAR_NETWORK"
 
@@ -139,7 +136,7 @@ else
   if [[ "$ALLOW_UNINITIALIZED" == "true" ]]; then
     printf 'Warning: ALLOW_UNINITIALIZED=true; deploying a new pool without initialization. An uninitialized pool can be front-run by anyone who learns the contract ID. Initialize before sharing it.\n' >&2
   else
-
+    validate_pool_config "deployment"
   fi
 
   cargo build --target wasm32-unknown-unknown --release --locked
@@ -172,10 +169,8 @@ else
   mkdir -p "$(dirname "$POOL_ID_FILE")"
   printf '%s\n' "$pool_id" > "$POOL_ID_FILE"
 
-  mkdir -p target
   pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$pool_id")"
   INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
-
   if [[ "$ALLOW_UNINITIALIZED" != "true" ]]; then
     stellar contract invoke \
       --id "$pool_id" \
@@ -222,9 +217,13 @@ mkdir -p target
 pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$pool_id")"
 INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
 if [[ "$created" != true && "${INITIALIZE_POOL:-false}" == true ]]; then
+  validate_pool_config "initialization"
   if [[ -f "$INITIALIZED_FILE" ]]; then
     printf 'Pool initialization already recorded; skipping.\n'
-
+  elif stellar contract invoke --id "$pool_id" --source "$STELLAR_ACCOUNT" --network "$STELLAR_NETWORK" --send=no -- get_pool_info >/dev/null 2>&1; then
+    touch_marker_file "$INITIALIZED_FILE"
+    printf 'Pool is already initialized on-chain; skipping.\n'
+  else
     stellar contract invoke \
       --id "$pool_id" \
       --source "$STELLAR_ACCOUNT" \
@@ -236,9 +235,7 @@ if [[ "$created" != true && "${INITIALIZE_POOL:-false}" == true ]]; then
       --admin "$ADMIN_ADDRESS"
     touch_marker_file "$INITIALIZED_FILE"
     printf 'Pool initialized.\n'
-  else
-    printf 'Pool not initialized. Export TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, ADMIN_ADDRESS, then rerun with INITIALIZE_POOL=true.\n'
   fi
 elif [[ "$created" != true && ! -f "$INITIALIZED_FILE" ]]; then
-  printf 'Existing pool was not initialized by this script. Set INITIALIZE_POOL=true to initialize it explicitly.\n'
+  printf 'Existing pool initialization was not checked. Set INITIALIZE_POOL=true with token and admin addresses to reconcile on-chain state.\n'
 fi

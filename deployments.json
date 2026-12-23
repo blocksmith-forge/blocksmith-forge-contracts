@@ -14,6 +14,7 @@
     "token_b": "TODO"
   },
   "deployer": "TODO",
+  "admin": "TODO",
   "deployed_at": "TODO",
   "operations": {
     "add_liquidity": {

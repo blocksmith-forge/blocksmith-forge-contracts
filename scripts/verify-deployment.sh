@@ -62,27 +62,57 @@ tokens = data.get("tokens", {})
 vals = [
     data.get("network", ""),
     contract.get("address", ""),
+    contract.get("deployment_transaction_hash", ""),
+    contract.get("initialization_transaction_hash", ""),
+    data.get("rpc_url", ""),
     tokens.get("token_a", ""),
     tokens.get("token_b", ""),
     data.get("deployer", ""),
+    data.get("admin", ""),
 ]
 print("\t".join(str(v) for v in vals))
 PY
 }
 
-IFS=$'\t' read -r NETWORK CONTRACT_ID TOKEN_A TOKEN_B DEPLOYER < <(read_fields)
+IFS=$'\t' read -r NETWORK CONTRACT_ID DEPLOY_TX INIT_TX RPC_URL TOKEN_A TOKEN_B DEPLOYER ADMIN < <(read_fields)
 
 is_todo() {
   local v="${1:-}"
   [[ -z "$v" || "$v" == "TODO" || "$v" == TODO_* ]]
 }
 
-if is_todo "$CONTRACT_ID" || is_todo "$TOKEN_A" || is_todo "$TOKEN_B" || is_todo "$DEPLOYER"; then
+if is_todo "$CONTRACT_ID" || is_todo "$DEPLOY_TX" || is_todo "$INIT_TX" || is_todo "$TOKEN_A" || is_todo "$TOKEN_B" || is_todo "$DEPLOYER" || is_todo "$ADMIN"; then
   printf 'STATUS: NOT_YET_DEPLOYED (%s contains TODO/placeholder values; no network calls made).\n' "$DEPLOYMENTS_FILE" >&2
   exit 2
 fi
 
+[[ "$CONTRACT_ID" =~ ^C[A-Z2-7]{55}$ ]] || fail "Deployment record has an invalid contract address."
+[[ "$TOKEN_A" =~ ^C[A-Z2-7]{55}$ && "$TOKEN_B" =~ ^C[A-Z2-7]{55}$ ]] || fail "Deployment record has an invalid token contract address."
+[[ "$ADMIN" =~ ^G[A-Z2-7]{55}$ && "$DEPLOYER" =~ ^G[A-Z2-7]{55}$ ]] || fail "Deployment record must contain valid, distinct-role G... admin and deployer addresses."
+[[ "$DEPLOY_TX" =~ ^[[:xdigit:]]{64}$ && "$INIT_TX" =~ ^[[:xdigit:]]{64}$ ]] || fail "Deployment record must contain valid 64-character deployment and initialization transaction hashes."
+
 require_stellar_cli
+
+[[ -n "$RPC_URL" ]] || fail "Deployment record must include the authoritative Stellar RPC URL."
+command -v curl >/dev/null 2>&1 || fail "curl is required to verify transactions against Stellar RPC."
+
+verify_transaction() {
+  local label="$1" hash="$2" response status
+  response="$(curl --fail --silent --show-error "$RPC_URL" \
+    -H 'Content-Type: application/json' \
+    --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getTransaction\",\"params\":{\"hash\":\"$hash\",\"xdrFormat\":\"json\"}}")" || {
+    printf '[FAIL] %s transaction lookup failed at Stellar RPC\n' "$label" >&2
+    failures=$((failures + 1))
+    return
+  }
+  status="$(printf '%s' "$response" | "$PYTHON_BIN" -c 'import json,sys; print(json.load(sys.stdin).get("result", {}).get("status", "RPC_ERROR"))')" || status=RPC_ERROR
+  case "$status" in
+    SUCCESS) printf '[PASS] %s transaction %s: SUCCESS on Stellar RPC\n' "$label" "$hash" ;;
+    FAILED) printf '[FAIL] %s transaction %s: FAILED on Stellar RPC\n' "$label" "$hash" >&2; failures=$((failures + 1)) ;;
+    NOT_FOUND) printf '[FAIL] %s transaction %s: NOT_FOUND on Stellar RPC\n' "$label" "$hash" >&2; failures=$((failures + 1)) ;;
+    *) printf '[FAIL] %s transaction lookup returned invalid status: %s\n' "$label" "$status" >&2; failures=$((failures + 1)) ;;
+  esac
+}
 
 failures=0
 
@@ -115,11 +145,21 @@ normalize_val() {
 
 printf 'Verifying contract %s on %s (read-only, --send=no)...\n' "$CONTRACT_ID" "$NETWORK"
 
+verify_transaction deployment "$DEPLOY_TX"
+verify_transaction initialization "$INIT_TX"
+
 if actual_admin="$(invoke_ro get_admin 2>/dev/null)"; then
   actual_admin="$(normalize_val "$actual_admin")"
-  check_eq "admin (vs deployer)" "$DEPLOYER" "$actual_admin"
+  check_eq "pool admin" "$ADMIN" "$actual_admin"
 else
   printf '[FAIL] get_admin query failed\n' >&2
+  failures=$((failures + 1))
+fi
+
+if [[ "$DEPLOYER" =~ ^G[A-Z2-7]{55}$ ]]; then
+  printf '[PASS] deployer account address is structurally valid\n'
+else
+  printf '[FAIL] deployer must be a G... account address\n' >&2
   failures=$((failures + 1))
 fi
 

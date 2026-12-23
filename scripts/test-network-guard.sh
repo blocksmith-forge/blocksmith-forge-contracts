@@ -60,7 +60,7 @@ for script in deploy-testnet.sh interact-testnet.sh demo-testnet.sh; do
   pass=$((pass + 1))
 
   # mainnet fails before touching stellar CLI
-  out="$(PATH="$MOCK_DIR:$PATH" STELLAR_NETWORK=mainnet bash "$ROOT_DIR/scripts/$script" 2>&1 || true)"
+  out="$(env -u ALLOW_NON_TESTNET PATH="$MOCK_DIR:$PATH" STELLAR_NETWORK=mainnet bash "$ROOT_DIR/scripts/$script" 2>&1 || true)"
   if [[ "$out" == *"MOCK_STELLAR_CALLED"* ]]; then
     printf 'FAIL [%s mainnet]: invoked stellar CLI before network guard!\n' "$script" >&2
     exit 1

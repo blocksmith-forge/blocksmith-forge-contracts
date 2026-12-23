@@ -1,11 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+  cat <<'EOF'
+Usage: ./scripts/interact-testnet.sh
 
-cd "$ROOT_DIR"
+Runs add-liquidity, token A to token B swap, and remove-liquidity on the
+configured pool. Requires a funded Stellar CLI identity, pool/token addresses,
+and a near-term LEDGER_DEADLINE. See SECURITY.md for network restrictions.
 
+Environment: STELLAR_NETWORK, STELLAR_ACCOUNT, POOL_CONTRACT_ID,
+TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, CALLER_ADDRESS, LEDGER_DEADLINE.
+ALLOW_NON_TESTNET=true permits a non-standard network after review.
+EOF
+  exit 0
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
-source "$ROOT_DIR/scripts/lib.sh"
+source "$SCRIPT_DIR/lib.sh"
+cd "$ROOT_DIR"
 
 STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
 require_safe_network "$STELLAR_NETWORK"
@@ -13,14 +27,18 @@ require_safe_network "$STELLAR_NETWORK"
 STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
 POOL_CONTRACT_ID="${POOL_CONTRACT_ID:?Export POOL_CONTRACT_ID.}"
 TOKEN_A_ADDRESS="${TOKEN_A_ADDRESS:?Export TOKEN_A_ADDRESS.}"
+TOKEN_B_ADDRESS="${TOKEN_B_ADDRESS:?Export TOKEN_B_ADDRESS.}"
 LEDGER_DEADLINE="${LEDGER_DEADLINE:?Export a near-term LEDGER_DEADLINE.}"
 
-
+require_stellar_cli
 CALLER_ADDRESS="${CALLER_ADDRESS:-$(stellar keys address "$STELLAR_ACCOUNT")}"
-reject_todo_placeholders "Replace TODO placeholders before running the demo." "$POOL_CONTRACT_ID" "$TOKEN_A_ADDRESS"
+reject_todo_placeholders "Replace TODO placeholders before running the demo." "$POOL_CONTRACT_ID" "$TOKEN_A_ADDRESS" "$TOKEN_B_ADDRESS" "$CALLER_ADDRESS"
+[[ "$POOL_CONTRACT_ID" =~ ^C[A-Z2-7]{55}$ ]] || fail "POOL_CONTRACT_ID must be a valid C... contract address."
+[[ "$TOKEN_A_ADDRESS" =~ ^C[A-Z2-7]{55}$ ]] || fail "TOKEN_A_ADDRESS must be a valid C... contract address."
+[[ "$TOKEN_B_ADDRESS" =~ ^C[A-Z2-7]{55}$ ]] || fail "TOKEN_B_ADDRESS must be a valid C... contract address."
 [[ "$LEDGER_DEADLINE" =~ ^[0-9]+$ ]] || fail "LEDGER_DEADLINE must be a ledger sequence number."
 
-
+pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$POOL_CONTRACT_ID")"
 mkdir -p target
 done_file="target/testnet-interact-${pool_key}.done"
 started_file="target/testnet-interact-${pool_key}.started"
@@ -50,7 +68,7 @@ LP_MINTED="$(stellar contract invoke \
   --amount_a_min 99000 \
   --amount_b_min 99000 \
   --deadline "$LEDGER_DEADLINE")"
-LP_MINTED_CLEAN="$(printf '%s' "$LP_MINTED" | tr -d '"'\ | tr -d '[:space:]')"
+LP_MINTED_CLEAN="$(printf '%s' "$LP_MINTED" | tr -d '"' | tr -d '[:space:]')"
 if [[ ! "$LP_MINTED_CLEAN" =~ ^[0-9]+$ ]]; then
   LP_MINTED_MATCHES="$(printf '%s\n' "$LP_MINTED" | grep -oE '[0-9]+' || true)"
   LP_MINTED_COUNT="$(printf '%s\n' "$LP_MINTED_MATCHES" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
