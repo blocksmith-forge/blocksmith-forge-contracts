@@ -23,13 +23,17 @@
       "additionalProperties": false,
       "required": [
         "address",
-        "transaction_hash"
+        "deployment_transaction_hash",
+        "initialization_transaction_hash"
       ],
       "properties": {
         "address": {
           "$ref": "#/$defs/contractOrTodo"
         },
-        "transaction_hash": {
+        "deployment_transaction_hash": {
+          "$ref": "#/$defs/txHashOrTodo"
+        },
+        "initialization_transaction_hash": {
           "$ref": "#/$defs/txHashOrTodo"
         }
       }
@@ -87,110 +91,196 @@
     "notes": {
       "type": "string",
       "minLength": 1
-    }
-  },
-  "oneOf": [
-    {
-      "description": "All-TODO placeholder state prior to a verified deployment",
+    },
+    "network_passphrase": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rpc_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "explorer_base_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "status": {
+      "enum": [
+        "not_deployed",
+        "deployed_unverified",
+        "verified"
+      ]
+    },
+    "operations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "add_liquidity",
+        "swap",
+        "remove_liquidity"
+      ],
       "properties": {
-        "contract": {
+        "add_liquidity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "transaction_hash",
+            "amount_a",
+            "amount_b",
+            "lp_shares_minted"
+          ],
           "properties": {
-            "address": {
-              "const": "TODO"
-            },
             "transaction_hash": {
-              "const": "TODO"
+              "$ref": "#/$defs/txHashOrTodo"
+            },
+            "amount_a": {
+              "type": "string",
+              "minLength": 1
+            },
+            "amount_b": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lp_shares_minted": {
+              "type": "string",
+              "minLength": 1
             }
           }
         },
-        "tokens": {
+        "swap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "transaction_hash",
+            "token_in",
+            "amount_in",
+            "amount_out"
+          ],
           "properties": {
-            "token_a": {
-              "const": "TODO"
+            "transaction_hash": {
+              "$ref": "#/$defs/txHashOrTodo"
             },
-            "token_b": {
-              "const": "TODO"
+            "token_in": {
+              "type": "string",
+              "minLength": 1
+            },
+            "amount_in": {
+              "type": "string",
+              "minLength": 1
+            },
+            "amount_out": {
+              "type": "string",
+              "minLength": 1
             }
           }
         },
-        "deployer": {
-          "const": "TODO"
-        },
-        "deployed_at": {
-          "const": "TODO"
-        },
-        "provenance": {
+        "remove_liquidity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "transaction_hash",
+            "lp_shares_burned",
+            "amount_a_received",
+            "amount_b_received"
+          ],
           "properties": {
-            "source_commit": {
-              "const": "TODO"
+            "transaction_hash": {
+              "$ref": "#/$defs/txHashOrTodo"
             },
-            "rust_toolchain": {
-              "const": "TODO"
+            "lp_shares_burned": {
+              "type": "string",
+              "minLength": 1
             },
-            "build_command": {
-              "const": "TODO"
+            "amount_a_received": {
+              "type": "string",
+              "minLength": 1
             },
-            "wasm_artifact": {
-              "const": "TODO"
-            },
-            "wasm_sha256": {
-              "const": "TODO"
+            "amount_b_received": {
+              "type": "string",
+              "minLength": 1
             }
           }
         }
       }
     },
-    {
-      "description": "Complete verified deployment record",
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_address_verified",
+        "token_a_verified",
+        "token_b_verified",
+        "transactions_verified",
+        "pool_configuration_verified",
+        "verified_at",
+        "method"
+      ],
       "properties": {
-        "contract": {
-          "properties": {
-            "address": {
-              "$ref": "#/$defs/contractAddress"
-            },
-            "transaction_hash": {
-              "$ref": "#/$defs/txHash"
-            }
-          }
+        "contract_address_verified": {
+          "type": "boolean"
         },
-        "tokens": {
-          "properties": {
-            "token_a": {
-              "$ref": "#/$defs/contractAddress"
-            },
-            "token_b": {
-              "$ref": "#/$defs/contractAddress"
-            }
-          }
+        "token_a_verified": {
+          "type": "boolean"
         },
-        "deployer": {
-          "$ref": "#/$defs/accountAddress"
+        "token_b_verified": {
+          "type": "boolean"
         },
-        "deployed_at": {
-          "$ref": "#/$defs/iso8601Timestamp"
+        "transactions_verified": {
+          "type": "boolean"
         },
-        "provenance": {
-          "properties": {
-            "source_commit": {
-              "$ref": "#/$defs/gitSha"
-            },
-            "rust_toolchain": {
-              "$ref": "#/$defs/nonEmptyString"
-            },
-            "build_command": {
-              "$ref": "#/$defs/nonEmptyString"
-            },
-            "wasm_artifact": {
-              "$ref": "#/$defs/nonEmptyString"
-            },
-            "wasm_sha256": {
-              "$ref": "#/$defs/sha256Hex"
-            }
+        "pool_configuration_verified": {
+          "type": "boolean"
+        },
+        "verified_at": {
+          "$ref": "#/$defs/isoDateOrTodo"
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "transcript": {
+      "type": "array",
+      "minItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "step",
+          "status",
+          "transaction_hash",
+          "result"
+        ],
+        "properties": {
+          "step": {
+            "enum": [
+              "deploy",
+              "initialize",
+              "add_liquidity",
+              "swap_exact_tokens_for_tokens",
+              "remove_liquidity"
+            ]
+          },
+          "status": {
+            "enum": [
+              "not_run",
+              "submitted",
+              "success",
+              "failed"
+            ]
+          },
+          "transaction_hash": {
+            "$ref": "#/$defs/txHashOrTodo"
+          },
+          "result": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
     }
-  ],
+  },
   "$defs": {
     "contractAddress": {
       "type": "string",
