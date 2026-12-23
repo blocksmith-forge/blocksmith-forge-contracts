@@ -81,6 +81,11 @@ else
   pool_id=""
 fi
 
+if [[ -n "$pool_id" ]]; then
+  reject_todo_placeholders "Replace the pool contract placeholder." "$pool_id"
+  validate_address "POOL_CONTRACT_ID" "$pool_id" C
+fi
+
 if [[ -z "$pool_id" ]]; then
   if [[ "$ALLOW_UNINITIALIZED" == "true" ]]; then
     printf 'WARNING: deploying an uninitialized contract by explicit request. Do not share its ID before initialization.\n' >&2
