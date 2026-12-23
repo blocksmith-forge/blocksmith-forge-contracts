@@ -165,14 +165,56 @@ stellar contract invoke \
 
 `interact-testnet.sh` reads `LEDGER_DEADLINE` from the environment and validates that it is a plain decimal number; set it before running the script.
 
-## Deployed Testnet Contract Addresses
+## Testnet Deployment and Reproducible Interaction Transcript
 
-| Component | Network | Contract Address | Notes |
-| --- | --- | --- | --- |
-| `AMMPool` | Stellar Testnet | `TODO` | Deploy via `./scripts/deploy-testnet.sh` |
-| Token A | Stellar Testnet | `TODO` | Set `TOKEN_A_ADDRESS` in the environment |
-| Token B | Stellar Testnet | `TODO` | Set `TOKEN_B_ADDRESS` in the environment |
-| Deployment transaction | Stellar Testnet | `TODO` | Fill after deployment |
+**Status: Not yet deployed or verified.** The repository does not currently claim a live Testnet deployment. The structured evidence record in [`deployments.json`](deployments.json) is an explicit pre-deployment template: its `TODO` values and `not_run` operation states must be replaced only with values captured from successful Testnet transactions and independently verified on-chain.
+
+### Network and explorer
+
+- Network: Stellar Testnet
+- Network passphrase: `Test SDF Network ; September 2015`
+- Public Soroban RPC: https://soroban-testnet.stellar.org
+- Transaction explorer: https://stellar.expert/explorer/testnet
+
+### Prerequisites
+
+Use a dedicated, funded Testnet operator identity configured locally with `stellar keys`. Obtain two distinct, deployed Soroban token contract addresses and fund the operator with sufficient balances of both tokens. Set the token contract addresses and the operator's public account address in the shell environment. Do not paste or commit secret seeds, private keys, key files, or credentials.
+
+```bash
+export STELLAR_NETWORK=testnet
+export STELLAR_ACCOUNT=deployer
+export ADMIN_ADDRESS="$(stellar keys address "$STELLAR_ACCOUNT")"
+export TOKEN_A_ADDRESS=<TOKEN_A_CONTRACT_ADDRESS>
+export TOKEN_B_ADDRESS=<TOKEN_B_CONTRACT_ADDRESS>
+
+# Build and deploy; the deployment script initializes a new pool.
+./scripts/deploy-testnet.sh
+```
+
+Capture the printed pool contract ID as `POOL_CONTRACT_ID`. Capture the transaction hash for the deploy and initialize operations from the CLI output / transaction records. Do not infer a hash from a contract address.
+
+```bash
+export POOL_CONTRACT_ID=<POOL_CONTRACT_ADDRESS>
+
+# Read a fresh Testnet ledger sequence and derive a near-term deadline.
+CURRENT_LEDGER="$(stellar ledger current --network testnet --output json | python3 -c 'import sys,json; print(json.load(sys.stdin)["sequence"])')"
+export LEDGER_DEADLINE="$((CURRENT_LEDGER + 120))"
+
+# Run add-liquidity, swap, and remove-liquidity against the deployed pool.
+./scripts/interact-testnet.sh
+```
+
+The interaction script performs this sequence using the configured operator identity: read pool information, add liquidity, swap token A for token B, then remove the LP shares minted by the deposit. Preserve the complete CLI output and identify the submitted transaction hash for each state-changing operation. A run that stops partway through must be reconciled against the ledger before retrying; do not delete the script's safety marker merely to force a second run.
+
+### Evidence required before marking the demo complete
+
+Populate [`deployments.json`](deployments.json) with the UTC deployment timestamp, operator public address, pool and token contract addresses, deployment and initialization transaction hashes, operation hashes and observed amounts, clean source commit, Rust toolchain, and Wasm SHA-256. Set verification flags to `true` only after independent checks.
+
+For every contract address, confirm it resolves on Stellar Testnet and that the pool's on-chain configuration reports the expected token A, token B, and admin addresses. For every transaction hash, confirm the transaction exists on Testnet and succeeded; inspect operation details to confirm the expected deploy, initialize, liquidity, swap, or withdrawal action. Record explorer links or enough information to reconstruct them. The canonical explorer URL for a transaction is:
+
+`https://stellar.expert/explorer/testnet/tx/<TRANSACTION_HASH>`
+
+The `deployments.json` template is deliberately marked `not_deployed` until this evidence exists. Never change the roadmap item to complete or describe the transcript as verified before all acceptance checks pass.
 
 
 
