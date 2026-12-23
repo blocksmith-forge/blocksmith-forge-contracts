@@ -129,7 +129,7 @@ test_unknown_pool_query_fails_closed() {
 test_partial_interaction_blocks_retry() {
   local log="$TMP_ROOT/partial.log" key started
   : > "$log"
-  key="$(source "$TEST_ROOT/scripts/lib.sh"; pool_storage_key testnet "$POOL_ID")"
+  key="$(pool_storage_key testnet "$POOL_ID")"
   started="$TEST_ROOT/target/testnet-interact-${key}.started"
   if PATH="$TMP_ROOT/bin:$PATH" MOCK_STELLAR_LOG="$log" MOCK_CALLER_ADDRESS="$CALLER" \
     MOCK_FAIL_ON=swap_exact_tokens_for_tokens POOL_CONTRACT_ID="$POOL_ID" \
