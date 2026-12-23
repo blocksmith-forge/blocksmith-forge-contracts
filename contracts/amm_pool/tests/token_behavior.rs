@@ -11,6 +11,11 @@ use soroban_sdk::{
 
 use amm_pool::{AMMPool, AMMPoolClient, ContractError};
 
+use fee_on_transfer::{UnsupportedFeeOnTransferToken, UnsupportedFeeOnTransferTokenClient};
+use rebasing::{UnsupportedRebasingToken, UnsupportedRebasingTokenClient};
+use reverting::{RevertingToken, RevertingTokenClient};
+use standard_sep41::{StandardSep41Token, StandardSep41TokenClient};
+
 #[contracttype]
 #[derive(Clone)]
 enum TokenKey {
@@ -19,187 +24,131 @@ enum TokenKey {
     FeeBps,
 }
 
-/// Minimal representative SEP-41-compatible token contract implementing exact
-/// 1:1 `transfer` and `balance` semantics with `from.require_auth()`.
-#[contract]
-pub struct StandardSep41Token;
 
-#[contractimpl]
-impl StandardSep41Token {
-    pub fn mint(env: Env, to: Address, amount: i128) {
-        assert!(amount >= 0, "mint amount must be non-negative");
-        let bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(bal + amount));
-    }
+    #[contract]
+    pub struct StandardSep41Token;
 
-    pub fn balance(env: Env, id: Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&TokenKey::Balance(id))
-            .unwrap_or(0)
-    }
-
-    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
-        from.require_auth();
-        assert!(amount >= 0, "transfer amount must be non-negative");
-        let from_bal = Self::balance(env.clone(), from.clone());
-        assert!(from_bal >= amount, "insufficient balance");
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(from), &(from_bal - amount));
-        let to_bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(to_bal + amount));
-    }
-}
-
-/// Exact 1:1 token contract that can be toggled to panic inside `transfer`,
-/// simulating a failing or reverting external token transfer.
-#[contract]
-pub struct RevertingToken;
-
-#[contractimpl]
-impl RevertingToken {
-    pub fn set_revert(env: Env, revert: bool) {
-        env.storage().instance().set(&TokenKey::Revert, &revert);
-    }
-
-    pub fn mint(env: Env, to: Address, amount: i128) {
-        assert!(amount >= 0, "mint amount must be non-negative");
-        let bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(bal + amount));
-    }
-
-    pub fn balance(env: Env, id: Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&TokenKey::Balance(id))
-            .unwrap_or(0)
-    }
-
-    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
-        from.require_auth();
-        let should_revert: bool = env
-            .storage()
-            .instance()
-            .get(&TokenKey::Revert)
-            .unwrap_or(false);
-        if should_revert {
-            panic!("simulated token transfer failure");
+    #[contractimpl]
+    impl StandardSep41Token {
+        pub fn mint(env: Env, to: Address, amount: i128) {
+            assert!(amount >= 0, "mint amount must be non-negative");
+            let bal = Self::balance(env.clone(), to.clone());
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(to), &(bal + amount));
         }
-        assert!(amount >= 0, "transfer amount must be non-negative");
-        let from_bal = Self::balance(env.clone(), from.clone());
-        assert!(from_bal >= amount, "insufficient balance");
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(from), &(from_bal - amount));
-        let to_bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(to_bal + amount));
+
+        pub fn balance(env: Env, id: Address) -> i128 {
+            env.storage()
+                .persistent()
+                .get(&TokenKey::Balance(id))
+                .unwrap_or(0)
+        }
+
+        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+            from.require_auth();
+            assert!(amount >= 0, "transfer amount must be non-negative");
+            let from_bal = Self::balance(env.clone(), from.clone());
+            assert!(from_bal >= amount, "insufficient balance");
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(from), &(from_bal - amount));
+            let to_bal = Self::balance(env.clone(), to.clone());
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(to), &(to_bal + amount));
+        }
     }
 }
 
-/// **UNSUPPORTED** token pattern: deducts a transfer fee so the recipient
-/// receives `amount - fee` while `from` is debited the full `amount`.
-/// Included solely to demonstrate reserve divergence and withdrawal failure.
-#[contract]
-pub struct UnsupportedFeeOnTransferToken;
 
-#[contractimpl]
-impl UnsupportedFeeOnTransferToken {
-    pub fn configure(env: Env, fee_bps: i128) {
-        assert!((0..=10_000).contains(&fee_bps), "invalid fee bps");
-        env.storage().instance().set(&TokenKey::FeeBps, &fee_bps);
-    }
+    #[contract]
+    pub struct RevertingToken;
 
-    pub fn mint(env: Env, to: Address, amount: i128) {
-        assert!(amount >= 0, "mint amount must be non-negative");
-        let bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(bal + amount));
-    }
+    #[contractimpl]
+    impl RevertingToken {
+        pub fn set_revert(env: Env, revert: bool) {
+            env.storage().instance().set(&TokenKey::Revert, &revert);
+        }
 
-    pub fn balance(env: Env, id: Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&TokenKey::Balance(id))
-            .unwrap_or(0)
-    }
+        pub fn mint(env: Env, to: Address, amount: i128) {
+            assert!(amount >= 0, "mint amount must be non-negative");
+            let bal = Self::balance(env.clone(), to.clone());
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(to), &(bal + amount));
+        }
 
-    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
-        from.require_auth();
-        assert!(amount >= 0, "transfer amount must be non-negative");
-        let from_bal = Self::balance(env.clone(), from.clone());
-        assert!(from_bal >= amount, "insufficient balance");
-        let fee_bps: i128 = env
-            .storage()
-            .instance()
-            .get(&TokenKey::FeeBps)
-            .unwrap_or(0);
-        let fee = (amount * fee_bps) / 10_000;
-        let received = amount - fee;
-
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(from), &(from_bal - amount));
-        let to_bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(to_bal + received));
+        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+            from.require_auth();
+            let should_revert: bool = env
+                .storage()
+                .instance()
+                .get(&TokenKey::Revert)
+                .unwrap_or(false);
+            if should_revert {
+                panic!("simulated token transfer failure");
+            }
+            assert!(amount >= 0, "transfer amount must be non-negative");
+            let from_bal = Self::balance(env.clone(), from.clone());
+            assert!(from_bal >= amount, "insufficient balance");
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(from), &(from_bal - amount));
+            let to_bal = Self::balance(env.clone(), to.clone());
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(to), &(to_bal + amount));
+        }
     }
 }
 
-/// **UNSUPPORTED** token pattern: allows balances to mutate outside `transfer`
-/// (positive or negative rebases). Included solely to demonstrate balance vs.
-/// pool-reserve divergence.
-#[contract]
-pub struct UnsupportedRebasingToken;
 
-#[contractimpl]
-impl UnsupportedRebasingToken {
-    pub fn mint(env: Env, to: Address, amount: i128) {
-        assert!(amount >= 0, "mint amount must be non-negative");
-        let bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(bal + amount));
-    }
+        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+            from.require_auth();
+            assert!(amount >= 0, "transfer amount must be non-negative");
+            let from_bal = Self::balance(env.clone(), from.clone());
+            assert!(from_bal >= amount, "insufficient balance");
 
-    pub fn rebase_account(env: Env, account: Address, new_balance: i128) {
-        assert!(new_balance >= 0, "rebased balance must be non-negative");
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(account), &new_balance);
-    }
+            let fee = (amount * fee_bps) / 10_000;
+            let received = amount - fee;
 
-    pub fn balance(env: Env, id: Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&TokenKey::Balance(id))
-            .unwrap_or(0)
-    }
-
-    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
-        from.require_auth();
-        assert!(amount >= 0, "transfer amount must be non-negative");
-        let from_bal = Self::balance(env.clone(), from.clone());
-        assert!(from_bal >= amount, "insufficient balance");
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(from), &(from_bal - amount));
-        let to_bal = Self::balance(env.clone(), to.clone());
-        env.storage()
-            .persistent()
-            .set(&TokenKey::Balance(to), &(to_bal + amount));
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(from), &(from_bal - amount));
+            let to_bal = Self::balance(env.clone(), to.clone());
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(to), &(to_bal + received));
+        }
     }
 }
+
+
+        pub fn balance(env: Env, id: Address) -> i128 {
+            env.storage()
+                .persistent()
+                .get(&TokenKey::Balance(id))
+                .unwrap_or(0)
+        }
+
+        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+            from.require_auth();
+            assert!(amount >= 0, "transfer amount must be non-negative");
+            let from_bal = Self::balance(env.clone(), from.clone());
+            assert!(from_bal >= amount, "insufficient balance");
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(from), &(from_bal - amount));
+            let to_bal = Self::balance(env.clone(), to.clone());
+            env.storage()
+                .persistent()
+                .set(&TokenKey::Balance(to), &(to_bal + amount));
+        }
+    }
+}
+
+
 
 #[test]
 fn test_mixed_sac_and_sep41_token_pair_full_lifecycle() {
@@ -458,7 +407,10 @@ fn test_unsupported_fee_on_transfer_token_causes_reserve_divergence_and_withdraw
 
     let info = pool.get_pool_info();
     assert_eq!(info.reserve_a, 100_000);
-    assert_eq!(TokenClient::new(&env, &token_a_id).balance(&pool_id), 95_000);
+    assert_eq!(
+        TokenClient::new(&env, &token_a_id).balance(&pool_id),
+        95_000
+    );
 
     // Attempting to withdraw 99_000 of nominal reserve_a fails because the pool
     // only holds 95_000 of token A (demonstrating why fee-on-transfer is unsupported).

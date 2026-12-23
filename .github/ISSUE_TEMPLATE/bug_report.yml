@@ -1,0 +1,84 @@
+name: Bug report
+description: Report a bug in the AMM pool contract, math, scripts, or tooling.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please provide enough detail for maintainers to reproduce the issue.
+        **Do not report security vulnerabilities here** — follow [SECURITY.md](https://github.com/blocksmith-forge/blocksmith-forge-contracts/blob/main/SECURITY.md) and submit a [private security advisory](https://github.com/blocksmith-forge/blocksmith-forge-contracts/security/advisories/new) instead.
+
+  - type: dropdown
+    id: entrypoint
+    attributes:
+      label: Affected entrypoint
+      description: Select the contract entrypoint where the issue occurs (or choose Other).
+      options:
+        - initialize
+        - set_fee_rate
+        - propose_admin
+        - accept_admin
+        - pause
+        - unpause
+        - get_paused
+        - get_fee_rate
+        - get_admin
+        - add_liquidity
+        - remove_liquidity
+        - swap_exact_tokens_for_tokens
+        - get_pool_info
+        - get_liquidity_position
+        - Other / Scripts or tooling
+    validations:
+      required: true
+
+  - type: input
+    id: contract_error
+    attributes:
+      label: ContractError code (if any)
+      description: Include the returned ContractError variant or numeric code, if applicable.
+      placeholder: "e.g., SlippageExceeded (11), InvalidAmount (6), or None"
+    validations:
+      required: false
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce or failing test
+      description: Describe the exact steps, inputs, or paste a minimal failing Rust test.
+      placeholder: |
+        1. Initialize pool with ...
+        2. Call ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs. actual behavior
+      description: What did you expect to happen, and what happened instead?
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Commit SHA or release
+      description: Provide the git commit SHA, tag, or release version where you observed the bug.
+      placeholder: "e.g., e62eb92 or v0.1.0"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: security_confirmation
+    attributes:
+      label: Security confirmation
+      description: Confirm this report does not disclose an exploitable security vulnerability.
+      options:
+        - label: I confirm this is not a security vulnerability (security issues must be reported privately per SECURITY.md).
+          required: true

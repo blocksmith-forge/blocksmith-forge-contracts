@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/blocksmith-forge/blocksmith-forge-contracts/deployments.schema.json",
+  "title": "Soroban Deployment Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "network",
+    "contract",
+    "tokens",
+    "deployer",
+    "deployed_at",
+    "provenance",
+    "notes"
+  ],
+  "properties": {
+    "network": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "transaction_hash"
+      ],
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/contractOrTodo"
+        },
+        "transaction_hash": {
+          "$ref": "#/$defs/txHashOrTodo"
+        }
+      }
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token_a",
+        "token_b"
+      ],
+      "properties": {
+        "token_a": {
+          "$ref": "#/$defs/contractOrTodo"
+        },
+        "token_b": {
+          "$ref": "#/$defs/contractOrTodo"
+        }
+      }
+    },
+    "deployer": {
+      "$ref": "#/$defs/accountOrTodo"
+    },
+    "deployed_at": {
+      "$ref": "#/$defs/isoDateOrTodo"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_commit",
+        "rust_toolchain",
+        "build_command",
+        "wasm_artifact",
+        "wasm_sha256"
+      ],
+      "properties": {
+        "source_commit": {
+          "$ref": "#/$defs/nonEmptyOrTodo"
+        },
+        "rust_toolchain": {
+          "$ref": "#/$defs/nonEmptyOrTodo"
+        },
+        "build_command": {
+          "$ref": "#/$defs/nonEmptyOrTodo"
+        },
+        "wasm_artifact": {
+          "$ref": "#/$defs/nonEmptyOrTodo"
+        },
+        "wasm_sha256": {
+          "$ref": "#/$defs/sha256OrTodo"
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "oneOf": [
+    {
+      "description": "All-TODO placeholder state prior to a verified deployment",
+      "properties": {
+        "contract": {
+          "properties": {
+            "address": {
+              "const": "TODO"
+            },
+            "transaction_hash": {
+              "const": "TODO"
+            }
+          }
+        },
+        "tokens": {
+          "properties": {
+            "token_a": {
+              "const": "TODO"
+            },
+            "token_b": {
+              "const": "TODO"
+            }
+          }
+        },
+        "deployer": {
+          "const": "TODO"
+        },
+        "deployed_at": {
+          "const": "TODO"
+        },
+        "provenance": {
+          "properties": {
+            "source_commit": {
+              "const": "TODO"
+            },
+            "rust_toolchain": {
+              "const": "TODO"
+            },
+            "build_command": {
+              "const": "TODO"
+            },
+            "wasm_artifact": {
+              "const": "TODO"
+            },
+            "wasm_sha256": {
+              "const": "TODO"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Complete verified deployment record",
+      "properties": {
+        "contract": {
+          "properties": {
+            "address": {
+              "$ref": "#/$defs/contractAddress"
+            },
+            "transaction_hash": {
+              "$ref": "#/$defs/txHash"
+            }
+          }
+        },
+        "tokens": {
+          "properties": {
+            "token_a": {
+              "$ref": "#/$defs/contractAddress"
+            },
+            "token_b": {
+              "$ref": "#/$defs/contractAddress"
+            }
+          }
+        },
+        "deployer": {
+          "$ref": "#/$defs/accountAddress"
+        },
+        "deployed_at": {
+          "$ref": "#/$defs/iso8601Timestamp"
+        },
+        "provenance": {
+          "properties": {
+            "source_commit": {
+              "$ref": "#/$defs/gitSha"
+            },
+            "rust_toolchain": {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            "build_command": {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            "wasm_artifact": {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            "wasm_sha256": {
+              "$ref": "#/$defs/sha256Hex"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "contractAddress": {
+      "type": "string",
+      "pattern": "^C[A-Z2-7]{55}$"
+    },
+    "accountAddress": {
+      "type": "string",
+      "pattern": "^G[A-Z2-7]{55}$"
+    },
+    "txHash": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
+    "gitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{7,40}$"
+    },
+    "iso8601Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contractOrTodo": {
+      "oneOf": [
+        {
+          "const": "TODO"
+        },
+        {
+          "$ref": "#/$defs/contractAddress"
+        }
+      ]
+    },
+    "accountOrTodo": {
+      "oneOf": [
+        {
+          "const": "TODO"
+        },
+        {
+          "$ref": "#/$defs/accountAddress"
+        }
+      ]
+    },
+    "txHashOrTodo": {
+      "oneOf": [
+        {
+          "const": "TODO"
+        },
+        {
+          "$ref": "#/$defs/txHash"
+        }
+      ]
+    },
+    "sha256OrTodo": {
+      "oneOf": [
+        {
+          "const": "TODO"
+        },
+        {
+          "$ref": "#/$defs/sha256Hex"
+        }
+      ]
+    },
+    "isoDateOrTodo": {
+      "oneOf": [
+        {
+          "const": "TODO"
+        },
+        {
+          "$ref": "#/$defs/iso8601Timestamp"
+        }
+      ]
+    },
+    "nonEmptyOrTodo": {
+      "oneOf": [
+        {
+          "const": "TODO"
+        },
+        {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      ]
+    }
+  }
+}

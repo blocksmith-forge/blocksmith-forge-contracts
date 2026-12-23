@@ -1,5 +1,9 @@
 //! Checked constant-product AMM arithmetic and validation helpers.
 
+// Every arithmetic operator in this module must be checked or carry a written
+// justification. CI runs clippy with `-D warnings`, so new findings fail the build.
+#![warn(clippy::arithmetic_side_effects)]
+
 use crate::errors::ContractError;
 use crate::types::PoolInfo;
 
@@ -111,16 +115,40 @@ pub fn integer_sqrt(value: i128) -> i128 {
     // `sqrt(value) < 2^ceil(bits/2)`, where `bits` is value's bit length. Starting the
     // search from this bound instead of `value` itself roughly halves the number of
     // iterations (e.g. ~64 instead of ~127 for `i128::MAX`) without changing the result.
+    // SAFETY (underflow): `leading_zeros()` is at most `i128::BITS`, so the
+    // subtraction cannot go below zero.
+    #[allow(clippy::arithmetic_side_effects)]
     let bits = i128::BITS - value.leading_zeros();
+    // SAFETY (shift): `value > 0`, so `bits` is in `[1, 127]` and the shift amount
+    // `bits.div_ceil(2)` is in `[1, 64]`, well below `i128::BITS`; `1 << 64` fits.
+    #[allow(clippy::arithmetic_side_effects)]
     let mut high = 1i128 << bits.div_ceil(2);
     let mut result = 0i128;
+    // Loop invariant: `1 <= low` and `high <= 2^64`, so whenever the loop body
+    // runs, `mid` is in `[low, high]` and therefore `1 <= mid <= 2^64`.
     while low <= high {
+        // SAFETY (overflow): `high - low` is in `[0, 2^64)` because `low <= high`
+        // and both are positive; halving it and adding it back to `low` yields a
+        // value in `[low, high]`, so neither step can overflow.
+        #[allow(clippy::arithmetic_side_effects)]
         let mid = low + (high - low) / 2;
-        if mid <= value / mid {
+        // SAFETY (division): `mid >= 1`, so the divisor is never zero, and
+        // `value / mid` cannot overflow because neither operand is negative.
+        #[allow(clippy::arithmetic_side_effects)]
+        let fits = mid <= value / mid;
+        if fits {
             result = mid;
-            low = mid + 1;
+            // SAFETY (overflow): `mid <= 2^64`, so `mid + 1` cannot overflow `i128`.
+            #[allow(clippy::arithmetic_side_effects)]
+            {
+                low = mid + 1;
+            }
         } else {
-            high = mid - 1;
+            // SAFETY (underflow): `mid >= 1`, so `mid - 1 >= 0`.
+            #[allow(clippy::arithmetic_side_effects)]
+            {
+                high = mid - 1;
+            }
         }
     }
     result
@@ -317,7 +345,12 @@ pub fn quote_swap_output(
 
 fn div_ceil(numerator: i128, denominator: i128) -> Result<i128, ContractError> {
     let quotient = checked_div(numerator, denominator)?;
-    if numerator % denominator == 0 {
+    // `checked_div` above already rejected a zero divisor and the
+    // `i128::MIN / -1` overflow, so `checked_rem` only fails in the same cases.
+    let remainder = numerator
+        .checked_rem(denominator)
+        .ok_or(ContractError::ArithmeticOverflow)?;
+    if remainder == 0 {
         Ok(quotient)
     } else {
         checked_add(quotient, 1)

@@ -401,3 +401,114 @@ fn test_wrong_signer_cannot_authorize_remove_liquidity() {
         minted - burn_shares
     );
 }
+#[test]
+fn test_first_deposit_minimum_liquidity_exact_boundary() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let initial_mint = 10_000i128;
+    ctx.token_a_admin.mint(&lp, &initial_mint);
+    ctx.token_b_admin.mint(&lp, &initial_mint);
+
+    let empty_pool = ctx.pool.get_pool_info();
+
+    // Below boundary: floor(sqrt(999 * 999)) = 999 < MINIMUM_LIQUIDITY (1_000).
+    assert_eq!(
+        quote_deposit(&empty_pool, MINIMUM_LIQUIDITY - 1, MINIMUM_LIQUIDITY - 1),
+        Err(ContractError::InsufficientLiquidity)
+    );
+    assert_eq!(
+        ctx.pool.try_add_liquidity(
+            &lp,
+            &(MINIMUM_LIQUIDITY - 1),
+            &(MINIMUM_LIQUIDITY - 1),
+            &0,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::InsufficientLiquidity))
+    );
+
+    // Exact equality boundary: floor(sqrt(1_000 * 1_000)) = 1_000 == MINIMUM_LIQUIDITY.
+    // Equality must be rejected because MINIMUM_LIQUIDITY (1_000) shares are permanently
+    // locked on pool creation to defend against first-depositor share-inflation attacks;
+    // allowing liquidity == 1_000 would leave `liquidity - MINIMUM_LIQUIDITY == 0` LP shares
+    // for the provider, permanently donating their deposit with zero claimable shares.
+    assert_eq!(
+        quote_deposit(&empty_pool, MINIMUM_LIQUIDITY, MINIMUM_LIQUIDITY),
+        Err(ContractError::InsufficientLiquidity)
+    );
+    // Asymmetric pair whose geometric mean still floors to exactly 1_000:
+    // floor(sqrt(1_000 * 1_002)) = floor(sqrt(1_002_000)) = 1_000 (since 1_001^2 = 1_002_001).
+    assert_eq!(
+        quote_deposit(&empty_pool, MINIMUM_LIQUIDITY, MINIMUM_LIQUIDITY + 2),
+        Err(ContractError::InsufficientLiquidity)
+    );
+    assert_eq!(
+        ctx.pool.try_add_liquidity(
+            &lp,
+            &MINIMUM_LIQUIDITY,
+            &MINIMUM_LIQUIDITY,
+            &0,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::InsufficientLiquidity))
+    );
+    assert_eq!(
+        ctx.pool.try_add_liquidity(
+            &lp,
+            &MINIMUM_LIQUIDITY,
+            &(MINIMUM_LIQUIDITY + 2),
+            &0,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::InsufficientLiquidity))
+    );
+
+    // Pool state and provider balances remain completely untouched after rejected deposits.
+    let info_before = ctx.pool.get_pool_info();
+    assert_eq!(info_before.lp_token_supply, 0);
+    assert_eq!(info_before.reserve_a, 0);
+    assert_eq!(info_before.reserve_b, 0);
+    assert_eq!(ctx.pool.get_liquidity_position(&lp).lp_token_balance, 0);
+    assert_eq!(ctx.token_a.balance(&lp), initial_mint);
+    assert_eq!(ctx.token_b.balance(&lp), initial_mint);
+
+    // Above boundary: floor(sqrt(1_001 * 1_001)) = 1_001 == MINIMUM_LIQUIDITY + 1.
+    // 1_000 shares are permanently locked and exactly 1 LP share is minted to the provider.
+    let quote_ok = quote_deposit(&empty_pool, MINIMUM_LIQUIDITY + 1, MINIMUM_LIQUIDITY + 1)
+        .expect("geometric mean of 1_001 must succeed");
+    assert_eq!(quote_ok.used_a, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(quote_ok.used_b, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(quote_ok.lp_tokens, 1);
+    assert_eq!(quote_ok.new_lp_supply, MINIMUM_LIQUIDITY + 1);
+
+    // Asymmetric pair crossing 1_001^2 = 1_002_001: floor(sqrt(1_000 * 1_003)) = 1_001.
+    let quote_asym_ok = quote_deposit(&empty_pool, MINIMUM_LIQUIDITY, MINIMUM_LIQUIDITY + 3)
+        .expect("geometric mean flooring to 1_001 must succeed");
+    assert_eq!(quote_asym_ok.lp_tokens, 1);
+    assert_eq!(quote_asym_ok.new_lp_supply, MINIMUM_LIQUIDITY + 1);
+
+    let minted = ctx.pool.add_liquidity(
+        &lp,
+        &(MINIMUM_LIQUIDITY + 1),
+        &(MINIMUM_LIQUIDITY + 1),
+        &0,
+        &0,
+        &u32::MAX,
+    );
+    assert_eq!(minted, 1);
+
+    // Verify lp_token_supply (1_000 locked + 1 minted) and provider position.
+    let info_after = ctx.pool.get_pool_info();
+    assert_eq!(info_after.lp_token_supply, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(info_after.reserve_a, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(info_after.reserve_b, MINIMUM_LIQUIDITY + 1);
+    assert_eq!(info_after.total_liquidity, (MINIMUM_LIQUIDITY + 1) * 2);
+
+    let position = ctx.pool.get_liquidity_position(&lp);
+    assert_eq!(position.lp_token_balance, 1);
+    assert_eq!(position.amount, (MINIMUM_LIQUIDITY + 1) * 2);
+    assert_eq!(ctx.token_a.balance(&ctx.pool_id), MINIMUM_LIQUIDITY + 1);
+    assert_eq!(ctx.token_b.balance(&ctx.pool_id), MINIMUM_LIQUIDITY + 1);

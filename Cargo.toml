@@ -1,12 +1,13 @@
 [workspace]
 resolver = "2"
 members = ["contracts/amm_pool"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/blocksmith-forge/blocksmith-forge-Contracts"
+repository = "https://github.com/blocksmith-forge/blocksmith-forge-contracts"
 authors = ["Aesdecodes <aesdecodes@blocksmith-forge.com>"]
 
 [workspace.dependencies]

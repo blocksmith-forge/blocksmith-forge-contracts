@@ -1,0 +1,67 @@
+# Canonical repo labels (create/sync these in GitHub; do not invent names in templates).
+- name: bug
+  color: "d73a4a"
+  description: "Existing behavior needs correction"
+- name: enhancement
+  color: "a2eeef"
+  description: "New functionality or an improvement"
+- name: docs
+  color: "0075ca"
+  description: "Guides, examples, or reference documentation"
+- name: documentation
+  color: "0075ca"
+  description: "Guides, examples, or reference documentation"
+- name: tests
+  color: "bfd4f2"
+  description: "Test coverage or test infrastructure"
+- name: scripts
+  color: "fbca04"
+  description: "Shell or helper scripts under scripts/"
+- name: ci
+  color: "555555"
+  description: "Continuous integration and automated checks"
+- name: security
+  color: "ee0701"
+  description: "Security review or hardening"
+- name: contracts
+  color: "5319e7"
+  description: "Soroban contract code under contracts/"
+- name: good first issue
+  color: "7057ff"
+  description: "Scoped task suitable for a first contribution"
+- name: help wanted
+  color: "008672"
+  description: "Maintainers welcome contributors"
+- name: dependencies
+  color: "0366d6"
+  description: "Dependency changes"
+- name: github_actions
+  color: "000000"
+  description: "GitHub Actions workflow dependencies"
+- name: rust
+  color: "dea584"
+  description: "Rust code or ecosystem updates"
+- name: complexity:low
+  color: "c2e0c6"
+  description: "Small, well-scoped change"
+- name: complexity:medium
+  color: "fef2c0"
+  description: "Moderate implementation effort"
+- name: complexity:high
+  color: "f9d0c4"
+  description: "Substantial or cross-cutting work"
+- name: Stellar Wave
+  color: "1d76db"
+  description: "Work tracked in the Stellar Wave program"
+- name: question
+  color: "d876e3"
+  description: "Request for guidance or clarification"
+- name: duplicate
+  color: "cfd3d7"
+  description: "Another issue already tracks this work"
+- name: invalid
+  color: "e4e669"
+  description: "Not an actionable issue"
+- name: wontfix
+  color: "ffffff"
+  description: "Maintainers have declined the change"

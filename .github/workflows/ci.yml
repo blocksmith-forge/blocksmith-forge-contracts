@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.100.1
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
@@ -54,13 +54,18 @@ jobs:
         run: |
           shellcheck --version
           git ls-files -z 'scripts/*.sh' | xargs -0 shellcheck
+      - name: Validate deployments.json against schema
+        run: |
+          pipx run --spec 'check-jsonschema[format]' check-jsonschema \
+            --schemafile deployments.schema.json \
+            deployments.json
 
   lint:
     name: Clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.100.1
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -71,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
 
@@ -83,7 +88,7 @@ jobs:
       WASM_SIZE_BUDGET_BYTES: 65536
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.100.1
         with:
           target: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -118,22 +123,66 @@ jobs:
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
+    env:
+      COVERAGE_MIN_LINES: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.100.1
         with:
           components: llvm-tools
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-llvm-cov
-      - run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
-      - run: cargo llvm-cov report --summary-only
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - name: Generate LCOV report
+        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-report
           path: lcov.info
           if-no-files-found: error
+      - name: Check coverage floor
+        run: |
+          cargo llvm-cov report --summary-only
+          cargo llvm-cov report --json --summary-only > coverage-summary.json
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          with open("coverage-summary.json", encoding="utf-8") as fh:
+              data = json.load(fh)
+
+          totals = data["data"][0]["totals"]
+          lines = totals["lines"]["percent"]
+          regions = totals["regions"]["percent"]
+          functions = totals["functions"]["percent"]
+          floor = float(os.environ["COVERAGE_MIN_LINES"])
+          passed = lines >= floor
+          status = "Pass" if passed else "Below floor"
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as out:
+                  out.write("### Contract Coverage Summary\n\n")
+                  out.write("| Metric | Coverage | Floor | Status |\n")
+                  out.write("| --- | ---: | ---: | --- |\n")
+                  out.write(f"| Lines | {lines:.2f}% | {floor:.2f}% | {status} |\n")
+                  out.write(f"| Regions | {regions:.2f}% | — | Informational |\n")
+                  out.write(f"| Functions | {functions:.2f}% | — | Informational |\n")
+
+          print(
+              f"Coverage summary: lines={lines:.2f}% (floor={floor:.2f}%), "
+              f"regions={regions:.2f}%, functions={functions:.2f}%"
+          )
+          if not passed:
+              print(
+                  f"::error::Line coverage ({lines:.2f}%) is below the configured "
+                  f"floor ({floor:.2f}%)."
+              )
+              sys.exit(1)
+          PY
 
   audit:
     name: Dependency Audit
@@ -151,7 +200,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.100.1
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-deny

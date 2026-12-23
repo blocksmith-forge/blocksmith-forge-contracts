@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      debug-only:
+        description: "Dry run: report what would be marked stale or closed without changing anything"
+        type: boolean
+        default: true
 
 permissions:
   issues: write
@@ -21,7 +26,8 @@ jobs:
           days-before-pr-close: 30
           stale-issue-label: stale
           stale-pr-label: stale
-          exempt-issue-labels: pinned,security
+          exempt-issue-labels: pinned,security,help wanted,good first issue
           exempt-pr-labels: pinned
           stale-issue-message: "This issue has had no activity for 90 days. Please confirm it is still relevant."
           stale-pr-message: "This pull request has had no activity for 60 days. Please confirm it is still relevant."
+          debug-only: ${{ github.event_name == 'workflow_dispatch' && inputs.debug-only }}

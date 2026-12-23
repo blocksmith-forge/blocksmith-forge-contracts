@@ -1,0 +1,35 @@
+name: Docs or test request
+description: Request missing documentation, clarifications, or additional unit/integration/benchmark tests.
+title: "[Docs/Test]: "
+labels: ["documentation"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Request type
+      description: Select whether this is a documentation update, a test addition, or both.
+      options:
+        - Documentation
+        - Unit or integration test
+        - Benchmark or invariant test
+        - Documentation and tests
+    validations:
+      required: true
+
+  - type: input
+    id: target
+    attributes:
+      label: File or function concerned
+      description: Specify the file path, module, or function that needs documentation or tests.
+      placeholder: "e.g., contracts/amm_pool/src/math.rs :: quote_swap_output"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What should be documented or tested?
+      description: Describe the missing explanation, edge case, or invariant to cover.
+      placeholder: Explain what is currently missing or unclear...
+    validations:
+      required: true

@@ -1,4 +1,11 @@
 #![no_std]
+#![forbid(unsafe_code)]
+// Contract code must return `ContractError` instead of aborting. Tests may still
+// unwrap freely, so these lints apply only outside `cfg(test)`.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 //! Constant-product (`x * y = k`) Automated Market Maker contract for Stellar Soroban.
 

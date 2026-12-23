@@ -13,6 +13,10 @@ The pricing rule requiring the product of the two pool reserves to never decreas
 ### LP Shares (`lp_token_supply`, `lp_token_balance`)
 Internal, non-transferable accounting units representing a liquidity provider's pro-rata claim on pool reserves. Tracked globally in `PoolInfo::lp_token_supply` and per provider in `LiquidityPosition::lp_token_balance` (`contracts/amm_pool/src/types.rs`), with minting and burning computed in `quote_deposit` and `quote_withdrawal` (`contracts/amm_pool/src/math.rs`).
 
+### Nominal Deposit Basis (`total_liquidity`, `LiquidityPosition::amount`)
+
+The recorded total of token units providers have deposited, net of the basis retired when shares are burned. It sums raw token A and token B units, grows by the matched `used_a + used_b` of each `add_liquidity`, shrinks proportionally on `remove_liquidity` (`floor(total_liquidity * burned_shares / lp_token_supply)` at pool level, `floor(amount * burned_shares / lp_token_balance)` per provider), and is deliberately left untouched by swaps. It therefore never equals current reserves, redeemable value, or the LP share supply: stored in `PoolInfo::total_liquidity` and `LiquidityPosition::amount` (`contracts/amm_pool/src/types.rs`) but read by no entrypoint. See [Deposit-basis accounting](../ARCHITECTURE.md#deposit-basis-accounting).
+
 ### `MINIMUM_LIQUIDITY`
 The constant `1_000` LP shares permanently locked in `lp_token_supply` on the very first deposit so reserves can never be drained back to zero supply (mitigating share-inflation attacks). Defined as `MINIMUM_LIQUIDITY` and deducted in `quote_deposit` (`contracts/amm_pool/src/math.rs`).
 

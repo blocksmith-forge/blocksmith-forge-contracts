@@ -83,3 +83,65 @@ fn test_math_unit_edge_cases() {
             .unwrap_or(ContractError::InvalidAmount))
     );
 }
+#[test]
+fn test_public_entrypoints_return_arithmetic_overflow() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+
+    // Initial deposit overflows `checked_mul(amount_a, amount_b)` before any token transfer.
+    assert_eq!(
+        ctx.pool
+            .try_add_liquidity(&lp, &i128::MAX, &2, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::ArithmeticOverflow))
+    );
+
+    // Seed a valid pool and verify swap quote + swap overflow `checked_mul(amount_in, fee_multiplier)`.
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
+
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&ctx.token_a_id, &i128::MAX),
+        Err(Ok(ContractError::ArithmeticOverflow))
+    );
+    assert_eq!(
+        ctx.pool.try_swap_exact_tokens_for_tokens(
+            &trader,
+            &ctx.token_a_id,
+            &i128::MAX,
+            &0,
+            &u32::MAX,
+        ),
+        Err(Ok(ContractError::ArithmeticOverflow))
+    );
+}
+#[test]
+fn test_unreachable_math_error_helpers() {
+    // DivisionByZero: every public caller checks divisors > 0 first; cover checked_div directly.
+    assert_eq!(checked_div(10, 0), Err(ContractError::DivisionByZero));
+    assert_eq!(checked_div(0, 0), Err(ContractError::DivisionByZero));
+
+    // InvalidPoolRatio: add_liquidity rejects non-positive amounts and div_ceil on positive
+    // inputs is always >= 1; cover both branches of compute_optimal_amounts via quote_deposit.
+    let env = Env::default();
+    let pool = PoolInfo {
+        token_a: Address::generate(&env),
+        token_b: Address::generate(&env),
+        reserve_a: 100,
+        reserve_b: 100,
+        total_liquidity: 200,
+        lp_token_supply: 100,
+    };
+    // First branch: optimal_b = div_ceil(0 * 100, 100) = 0 <= amount_b -> InvalidPoolRatio.
+    assert_eq!(
+        quote_deposit(&pool, 0, 10),
+        Err(ContractError::InvalidPoolRatio)
+    );
+    // Second branch: optimal_b = 10 > amount_b (0), optimal_a = div_ceil(0 * 100, 100) = 0 -> InvalidPoolRatio.
+    assert_eq!(
+        quote_deposit(&pool, 10, 0),
+        Err(ContractError::InvalidPoolRatio)
+    );
+}

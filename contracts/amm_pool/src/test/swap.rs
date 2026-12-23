@@ -445,3 +445,71 @@ fn test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl() {
     assert_eq!(ttl_after, ttl_before);
     assert_eq!(ctx.pool.get_pool_info(), info_before);
 }
+#[test]
+fn test_public_entrypoints_return_reentrancy_when_lock_held() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.token_a_admin.mint(&trader, &10_000);
+    let shares = ctx
+        .pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
+
+    // Pre-acquire the temporary reentrancy lock to verify every guarded public entrypoint
+    // surfaces `ContractError::Reentrancy` (live callbacks are aborted earlier by the Soroban host).
+    ctx.env.as_contract(&ctx.pool_id, || {
+        crate::storage::enter_non_reentrant(&ctx.env).unwrap();
+    });
+
+    assert_eq!(
+        ctx.pool
+            .try_add_liquidity(&lp, &1_000, &1_000, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::Reentrancy))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_remove_liquidity(&lp, &shares, &0, &0, &u32::MAX),
+        Err(Ok(ContractError::Reentrancy))
+    );
+    assert_eq!(
+        ctx.pool
+            .try_swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &0, &u32::MAX),
+        Err(Ok(ContractError::Reentrancy))
+    );
+
+    ctx.env.as_contract(&ctx.pool_id, || {
+        crate::storage::exit_non_reentrant(&ctx.env);
+    });
+}
+
+#[test]
+fn test_unreachable_math_error_helpers() {
+    // DivisionByZero: every public caller checks divisors > 0 first; cover checked_div directly.
+    assert_eq!(checked_div(10, 0), Err(ContractError::DivisionByZero));
+    assert_eq!(checked_div(0, 0), Err(ContractError::DivisionByZero));
+
+    // InvalidPoolRatio: add_liquidity rejects non-positive amounts and div_ceil on positive
+    // inputs is always >= 1; cover both branches of compute_optimal_amounts via quote_deposit.
+    let env = Env::default();
+    let pool = PoolInfo {
+        token_a: Address::generate(&env),
+        token_b: Address::generate(&env),
+        reserve_a: 100,
+        reserve_b: 100,
+        total_liquidity: 200,
+        lp_token_supply: 100,
+    };
+    // First branch: optimal_b = div_ceil(0 * 100, 100) = 0 <= amount_b -> InvalidPoolRatio.
+    assert_eq!(
+        quote_deposit(&pool, 0, 10),
+        Err(ContractError::InvalidPoolRatio)
+    );
+    // Second branch: optimal_b = 10 > amount_b (0), optimal_a = div_ceil(0 * 100, 100) = 0 -> InvalidPoolRatio.
+    assert_eq!(
+        quote_deposit(&pool, 10, 0),
+        Err(ContractError::InvalidPoolRatio)
+    );
+}
