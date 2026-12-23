@@ -39,6 +39,7 @@ source "$ROOT_DIR/scripts/lib.sh"
 
 STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
 require_safe_network "$STELLAR_NETWORK"
+require_stellar_cli
 
 : "${TOKEN_A_ADDRESS:?Export TOKEN_A_ADDRESS.}"
 : "${TOKEN_B_ADDRESS:?Export TOKEN_B_ADDRESS.}"
@@ -53,6 +54,4 @@ POOL_CONTRACT_ID="$(sed -n 's/^Pool contract ID: //p' <<< "$deploy_output" | tai
   exit 1
 }
 
-POOL_CONTRACT_ID="$POOL_CONTRACT_ID" INITIALIZE_POOL=true \
-  ./scripts/deploy-testnet.sh
 POOL_CONTRACT_ID="$POOL_CONTRACT_ID" ./scripts/interact-testnet.sh
