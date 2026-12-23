@@ -11,6 +11,8 @@ cp "$SOURCE_ROOT"/scripts/*.sh "$TEST_ROOT/scripts/"
 PASS=0
 FAIL=0
 POOL_ID="C$(printf '%055d' 0 | tr '0' 'A')"
+UNINITIALIZED_POOL_ID="C$(printf '%055d' 0 | tr '0' 'E')"
+UNKNOWN_POOL_ID="C$(printf '%055d' 0 | tr '0' 'F')"
 TOKEN_A="C$(printf '%055d' 0 | tr '0' 'B')"
 TOKEN_B="C$(printf '%055d' 0 | tr '0' 'C')"
 CALLER="G$(printf '%055d' 0 | tr '0' 'D')"
@@ -95,7 +97,7 @@ test_uninitialized_pool_is_initialized_once() {
   local log="$TMP_ROOT/uninitialized.log"
   : > "$log"
   PATH="$TMP_ROOT/bin:$PATH" MOCK_STELLAR_LOG="$log" MOCK_CALLER_ADDRESS="$CALLER" \
-    MOCK_POOL_STATE=uninitialized POOL_CONTRACT_ID="$POOL_ID" INITIALIZE_POOL=true \
+    MOCK_POOL_STATE=uninitialized POOL_CONTRACT_ID="$UNINITIALIZED_POOL_ID" INITIALIZE_POOL=true \
     TOKEN_A_ADDRESS="$TOKEN_A" TOKEN_B_ADDRESS="$TOKEN_B" ADMIN_ADDRESS="$CALLER" \
     bash "$TEST_ROOT/scripts/deploy-testnet.sh" >/dev/null
   assert_has_initialize "$log"
@@ -116,7 +118,7 @@ test_unknown_pool_query_fails_closed() {
   local log="$TMP_ROOT/unknown-state.log"
   : > "$log"
   if PATH="$TMP_ROOT/bin:$PATH" MOCK_STELLAR_LOG="$log" MOCK_CALLER_ADDRESS="$CALLER" \
-    MOCK_POOL_STATE=unknown POOL_CONTRACT_ID="$POOL_ID" INITIALIZE_POOL=true \
+    MOCK_POOL_STATE=unknown POOL_CONTRACT_ID="$UNKNOWN_POOL_ID" INITIALIZE_POOL=true \
     TOKEN_A_ADDRESS="$TOKEN_A" TOKEN_B_ADDRESS="$TOKEN_B" ADMIN_ADDRESS="$CALLER" \
     bash "$TEST_ROOT/scripts/deploy-testnet.sh" >/dev/null 2>&1; then
     return 1
