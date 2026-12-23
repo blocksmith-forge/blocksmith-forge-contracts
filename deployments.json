@@ -53,36 +53,11 @@
     "wasm_sha256": "TODO"
   },
   "transcript": [
-    {
-      "step": "deploy",
-      "status": "not_run",
-      "transaction_hash": "TODO",
-      "result": "TODO"
-    },
-    {
-      "step": "initialize",
-      "status": "not_run",
-      "transaction_hash": "TODO",
-      "result": "TODO"
-    },
-    {
-      "step": "add_liquidity",
-      "status": "not_run",
-      "transaction_hash": "TODO",
-      "result": "TODO"
-    },
-    {
-      "step": "swap_exact_tokens_for_tokens",
-      "status": "not_run",
-      "transaction_hash": "TODO",
-      "result": "TODO"
-    },
-    {
-      "step": "remove_liquidity",
-      "status": "not_run",
-      "transaction_hash": "TODO",
-      "result": "TODO"
-    }
+    {"step": "deploy", "status": "not_run", "transaction_hash": "TODO", "result": "TODO"},
+    {"step": "initialize", "status": "not_run", "transaction_hash": "TODO", "result": "TODO"},
+    {"step": "add_liquidity", "status": "not_run", "transaction_hash": "TODO", "result": "TODO"},
+    {"step": "swap_exact_tokens_for_tokens", "status": "not_run", "transaction_hash": "TODO", "result": "TODO"},
+    {"step": "remove_liquidity", "status": "not_run", "transaction_hash": "TODO", "result": "TODO"}
   ],
-  "notes": "This is an evidence template, not a claim of deployment. Populate only after running the Testnet flow with a funded test account and independently verifying every address and transaction. Never commit secret seeds, private keys, key files, or credentials."
+  "notes": "This is an evidence template, not a claim of deployment. Populate only after running the Testnet flow with a funded test account and independently verifying every address and transaction. Deployer is the account that submitted deployment; admin is the pool administrator configured during initialization. They may be different accounts. Never commit secret seeds, private keys, key files, or credentials."
 }

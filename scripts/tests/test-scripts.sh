@@ -30,8 +30,13 @@ fi
 if [[ "${1:-} ${2:-}" == "keys address" ]]; then
   echo "$MOCK_ACCOUNT_ADDRESS"
 elif [[ "${1:-} ${2:-}" == "contract invoke" && "$*" == *"get_pool_info"* ]]; then
-  [[ "${MOCK_POOL_INITIALIZED:-true}" == true ]] || exit 1
-  echo '{"token_a":"mock","token_b":"mock"}'
+  if [[ "${MOCK_POOL_INITIALIZED:-true}" == true ]]; then
+    echo '{"token_a":"mock","token_b":"mock"}'
+  elif [[ "${MOCK_POOL_INITIALIZED}" == unknown ]]; then
+    echo 'RPC unavailable' >&2; exit 1
+  else
+    echo 'ContractError(2): NotInitialized' >&2; exit 1
+  fi
 elif [[ "${1:-} ${2:-}" == "contract invoke" && "$*" == *"add_liquidity"* ]]; then
   echo '9000'
 else
@@ -87,6 +92,19 @@ test_existing_uninitialized_pool_is_initialized() {
   return "$result"
 }
 
+test_unknown_initialization_state_fails_closed() {
+  local sb; sb="$(setup_mock unknown-state)"
+  rm -f "$INIT_MARKER"
+  if PATH="$sb/bin:$PATH" MOCK_STELLAR_LOG="$sb/stellar.log" MOCK_ACCOUNT_ADDRESS="$ADMIN" MOCK_POOL_INITIALIZED=unknown \
+    POOL_CONTRACT_ID="$POOL_ID" INITIALIZE_POOL=true TOKEN_A_ADDRESS="$TOKEN_A" TOKEN_B_ADDRESS="$TOKEN_B" ADMIN_ADDRESS="$ADMIN" \
+    STELLAR_ACCOUNT=deployer STELLAR_NETWORK=testnet bash "$DEPLOY_SCRIPT" >"$sb/out" 2>&1; then return 1; fi
+  local result=0
+  grep -q 'get_pool_info' "$sb/stellar.log" || result=$?
+  if grep -q ' initialize ' "$sb/stellar.log"; then result=1; fi
+  rm -f "$INIT_MARKER"
+  return "$result"
+}
+
 test_interact_missing_configuration() {
   local sb; sb="$(setup_mock interact-missing)"
   if PATH="$sb/bin:$PATH" MOCK_STELLAR_LOG="$sb/stellar.log" MOCK_ACCOUNT_ADDRESS="$ADMIN" \
@@ -133,7 +151,7 @@ MOCK
   python3 - "$dir/deployments.json" <<'PY'
 import json, sys
 data = {
- "network":"testnet", "rpc_url":"https://soroban-testnet.stellar.org",
+ "network":"testnet", "rpc_url":"https://soroban-testnet.stellar.org", "status":"deployed_unverified",
  "contract":{"address":"C"+"A"*55,"deployment_transaction_hash":"a"*64,"initialization_transaction_hash":"b"*64},
  "tokens":{"token_a":"C"+"B"*55,"token_b":"C"+"D"*55},
  "deployer":"G"+"E"*55,"admin":"G"+"E"*55
@@ -166,6 +184,7 @@ test_verify_missing_transaction() {
 run_test 'deployment refuses missing configuration before CLI calls' test_deploy_missing_configuration
 run_test 'already initialized pool is never initialized again' test_existing_initialized_pool_is_not_initialized_again
 run_test 'existing uninitialized pool can be initialized once' test_existing_uninitialized_pool_is_initialized
+run_test 'unknown initialization state fails closed without a transaction' test_unknown_initialization_state_fails_closed
 run_test 'interaction refuses missing token configuration before CLI calls' test_interact_missing_configuration
 run_test 'partial interaction preserves started marker and blocks completion' test_partial_interaction_leaves_started_marker
 run_test 'deployment and initialization transactions must both succeed' test_verify_successful_transactions

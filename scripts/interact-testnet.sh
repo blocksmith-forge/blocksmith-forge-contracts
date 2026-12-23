@@ -1,112 +1,87 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+usage() {
   cat <<'EOF'
-Usage: ./scripts/interact-testnet.sh
+Usage: ./scripts/interact-testnet.sh [--help | -h]
 
-Runs add-liquidity, token A to token B swap, and remove-liquidity on the
-configured pool. Requires a funded Stellar CLI identity, pool/token addresses,
-and a near-term LEDGER_DEADLINE. See SECURITY.md for network restrictions.
-
-Environment: STELLAR_NETWORK, STELLAR_ACCOUNT, POOL_CONTRACT_ID,
-TOKEN_A_ADDRESS, TOKEN_B_ADDRESS, CALLER_ADDRESS, LEDGER_DEADLINE.
-ALLOW_NON_TESTNET=true permits a non-standard network after review.
+Runs query, add-liquidity, token A to token B swap, and remove-liquidity
+against an initialized pool. Partial runs block retries pending ledger review.
 EOF
-  exit 0
-fi
+}
+for arg in "$@"; do case "$arg" in -h|--help) usage; exit 0 ;; esac; done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
 source "$SCRIPT_DIR/lib.sh"
 cd "$ROOT_DIR"
-
 STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
-require_safe_network "$STELLAR_NETWORK"
-
 STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
 POOL_CONTRACT_ID="${POOL_CONTRACT_ID:?Export POOL_CONTRACT_ID.}"
 TOKEN_A_ADDRESS="${TOKEN_A_ADDRESS:?Export TOKEN_A_ADDRESS.}"
 TOKEN_B_ADDRESS="${TOKEN_B_ADDRESS:?Export TOKEN_B_ADDRESS.}"
 LEDGER_DEADLINE="${LEDGER_DEADLINE:?Export a near-term LEDGER_DEADLINE.}"
+CALLER_ADDRESS="${CALLER_ADDRESS:-}"
 
+require_safe_network "$STELLAR_NETWORK"
 require_stellar_cli
 CALLER_ADDRESS="${CALLER_ADDRESS:-$(stellar keys address "$STELLAR_ACCOUNT")}"
-reject_todo_placeholders "Replace TODO placeholders before running the demo." "$POOL_CONTRACT_ID" "$TOKEN_A_ADDRESS" "$TOKEN_B_ADDRESS" "$CALLER_ADDRESS"
-[[ "$POOL_CONTRACT_ID" =~ ^C[A-Z2-7]{55}$ ]] || fail "POOL_CONTRACT_ID must be a valid C... contract address."
-[[ "$TOKEN_A_ADDRESS" =~ ^C[A-Z2-7]{55}$ ]] || fail "TOKEN_A_ADDRESS must be a valid C... contract address."
-[[ "$TOKEN_B_ADDRESS" =~ ^C[A-Z2-7]{55}$ ]] || fail "TOKEN_B_ADDRESS must be a valid C... contract address."
+reject_todo_placeholders "Replace TODO placeholders before interaction." \
+  "$POOL_CONTRACT_ID" "$TOKEN_A_ADDRESS" "$TOKEN_B_ADDRESS" "$CALLER_ADDRESS"
+[[ "$POOL_CONTRACT_ID" =~ ^C[A-Z2-7]{55}$ ]] || fail "POOL_CONTRACT_ID must be a valid contract address."
+[[ "$TOKEN_A_ADDRESS" =~ ^C[A-Z2-7]{55}$ ]] || fail "TOKEN_A_ADDRESS must be a valid contract address."
+[[ "$TOKEN_B_ADDRESS" =~ ^C[A-Z2-7]{55}$ ]] || fail "TOKEN_B_ADDRESS must be a valid contract address."
+[[ "$CALLER_ADDRESS" =~ ^G[A-Z2-7]{55}$ ]] || fail "CALLER_ADDRESS must be a valid account address."
+[[ "$TOKEN_A_ADDRESS" != "$TOKEN_B_ADDRESS" ]] || fail "Token addresses must be distinct."
 [[ "$LEDGER_DEADLINE" =~ ^[0-9]+$ ]] || fail "LEDGER_DEADLINE must be a ledger sequence number."
+stellar keys address "$STELLAR_ACCOUNT" >/dev/null 2>&1 ||
+  fail "Stellar CLI identity '$STELLAR_ACCOUNT' is not configured."
 
 pool_key="$(pool_storage_key "$STELLAR_NETWORK" "$POOL_CONTRACT_ID")"
 mkdir -p target
 done_file="target/testnet-interact-${pool_key}.done"
 started_file="target/testnet-interact-${pool_key}.started"
 [[ ! -f "$done_file" ]] || { printf 'Demo already completed for this pool; skipping.\n'; exit 0; }
-[[ ! -f "$started_file" ]] || fail "A prior demo attempt stopped partway through. Inspect the ledger and remove $started_file only when safe to retry."
-touch_marker_file "$started_file"
-trap 'printf "Demo stopped before completion; inspect the ledger before retrying.\\n" >&2' ERR
+[[ ! -f "$started_file" ]] ||
+  fail "A previous interaction stopped partway through. Inspect the Testnet ledger and pool state before manually clearing $started_file."
 
-printf '==> Querying pool info\n'
-stellar contract invoke \
-  --id "$POOL_CONTRACT_ID" \
-  --source "$STELLAR_ACCOUNT" \
-  --network "$STELLAR_NETWORK" \
-  -- \
-  get_pool_info
+touch_marker_file "$started_file"
+trap 'printf "Interaction stopped before completion. Inspect the ledger before retrying.\n" >&2' ERR
+
+printf '==> Checking initialized pool state\n'
+stellar contract invoke --id "$POOL_CONTRACT_ID" --source "$STELLAR_ACCOUNT" \
+  --network "$STELLAR_NETWORK" --send=no -- get_pool_info
 
 printf '==> Adding liquidity\n'
-LP_MINTED="$(stellar contract invoke \
-  --id "$POOL_CONTRACT_ID" \
-  --source "$STELLAR_ACCOUNT" \
-  --network "$STELLAR_NETWORK" \
-  -- \
-  add_liquidity \
-  --provider "$CALLER_ADDRESS" \
-  --amount_a 100000 \
-  --amount_b 100000 \
-  --amount_a_min 99000 \
-  --amount_b_min 99000 \
-  --deadline "$LEDGER_DEADLINE")"
-LP_MINTED_CLEAN="$(printf '%s' "$LP_MINTED" | tr -d '"' | tr -d '[:space:]')"
+LP_MINTED="$(stellar contract invoke --id "$POOL_CONTRACT_ID" --source "$STELLAR_ACCOUNT" \
+  --network "$STELLAR_NETWORK" -- add_liquidity \
+  --provider "$CALLER_ADDRESS" --amount_a "${AMOUNT_A:-100000}" \
+  --amount_b "${AMOUNT_B:-100000}" --amount_a_min "${AMOUNT_A_MIN:-99000}" \
+  --amount_b_min "${AMOUNT_B_MIN:-99000}" --deadline "$LEDGER_DEADLINE")"
+LP_MINTED_CLEAN="$(printf '%s' "$LP_MINTED" | tr -d '"[:space:]')"
 if [[ ! "$LP_MINTED_CLEAN" =~ ^[0-9]+$ ]]; then
-  LP_MINTED_MATCHES="$(printf '%s\n' "$LP_MINTED" | grep -oE '[0-9]+' || true)"
-  LP_MINTED_COUNT="$(printf '%s\n' "$LP_MINTED_MATCHES" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
-  if [[ "$LP_MINTED_COUNT" -eq 1 ]]; then
-    LP_MINTED_CLEAN="$(printf '%s\n' "$LP_MINTED_MATCHES" | sed '/^$/d' | head -n 1)"
-  fi
+  matches="$(grep -oE '[0-9]+' <<< "$LP_MINTED" || true)"
+  count="$(grep -c . <<< "$matches" || true)"
+  [[ "$count" -eq 1 ]] || fail "Could not unambiguously parse minted LP shares. Raw CLI output: $LP_MINTED"
+  LP_MINTED_CLEAN="$matches"
 fi
-if [[ ! "$LP_MINTED_CLEAN" =~ ^[0-9]+$ ]]; then
-  fail "Could not parse minted LP shares returned by stellar-cli (raw: '${LP_MINTED}'). Liquidity may already have been added on-chain; inspect pool state with: stellar contract invoke --id '${POOL_CONTRACT_ID}' --source '${STELLAR_ACCOUNT}' --network '${STELLAR_NETWORK}' --send=no -- get_pool_info. The .started marker at '${started_file}' blocks duplicate retries; verify the ledger before removing it."
-fi
-LP_MINTED="$LP_MINTED_CLEAN"
+[[ "$LP_MINTED_CLEAN" =~ ^[0-9]+$ ]] || fail "Invalid LP shares result."
+printf 'LP shares minted: %s\n' "$LP_MINTED_CLEAN"
 
 printf '==> Swapping token A for token B\n'
-stellar contract invoke \
-  --id "$POOL_CONTRACT_ID" \
-  --source "$STELLAR_ACCOUNT" \
-  --network "$STELLAR_NETWORK" \
-  -- \
-  swap_exact_tokens_for_tokens \
-  --trader "$CALLER_ADDRESS" \
-  --token_in "$TOKEN_A_ADDRESS" \
-  --amount_in 1000 \
-  --amount_out_min 1 \
+stellar contract invoke --id "$POOL_CONTRACT_ID" --source "$STELLAR_ACCOUNT" \
+  --network "$STELLAR_NETWORK" -- swap_exact_tokens_for_tokens \
+  --trader "$CALLER_ADDRESS" --token_in "$TOKEN_A_ADDRESS" \
+  --amount_in "${SWAP_AMOUNT_IN:-1000}" --amount_out_min "${SWAP_AMOUNT_OUT_MIN:-1}" \
   --deadline "$LEDGER_DEADLINE"
 
 printf '==> Removing demo liquidity\n'
-stellar contract invoke \
-  --id "$POOL_CONTRACT_ID" \
-  --source "$STELLAR_ACCOUNT" \
-  --network "$STELLAR_NETWORK" \
-  -- \
-  remove_liquidity \
-  --provider "$CALLER_ADDRESS" \
-  --lp_token_amount "$LP_MINTED" \
-  --amount_a_min 1 \
-  --amount_b_min 1 \
+stellar contract invoke --id "$POOL_CONTRACT_ID" --source "$STELLAR_ACCOUNT" \
+  --network "$STELLAR_NETWORK" -- remove_liquidity \
+  --provider "$CALLER_ADDRESS" --lp_token_amount "$LP_MINTED_CLEAN" \
+  --amount_a_min "${REMOVE_AMOUNT_A_MIN:-1}" --amount_b_min "${REMOVE_AMOUNT_B_MIN:-1}" \
   --deadline "$LEDGER_DEADLINE"
 
 mv "$started_file" "$done_file"
 trap - ERR
-printf 'Demo completed; repeat runs will not submit duplicate transactions.\n'
+printf 'Interaction flow completed. Preserve CLI output and verify each transaction independently.\n'
