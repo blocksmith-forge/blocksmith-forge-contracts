@@ -14,5 +14,5 @@ crate-type = ["cdylib", "rlib"]
 soroban-sdk.workspace = true
 
 [dev-dependencies]
-num-bigint = "0.4"
+num-bigint = "0.5"
 soroban-sdk = { workspace = true, features = ["testutils"] }
